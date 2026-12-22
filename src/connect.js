@@ -10,20 +10,41 @@
 //
 // A redirect (PKCE) sign-in opens in a new tab or window by default, so the page keeps its
 // state. That window comes back to this site with the code, hands it to the tab that
-// started the sign-in (BroadcastChannel, or window.opener) and closes. If the browser
-// blocks the window, the sign-in runs in the same tab instead.
+// started the sign-in and closes. If the browser blocks the window, the sign-in runs in
+// the same tab instead.
+//
+// How the window that comes back knows it is the sign-in window, and reaches the tab that
+// opened it, does not depend on window.opener: a provider that sends
+// Cross-Origin-Opener-Policy cuts the window off from this page, and some browsers then
+// refuse window.close() from inside it. So:
+// - the state carries a marker (POPUP_STATE), and the opening tab also notes the state in
+//   localStorage (no verifier there), so the window is recognised even if a browser did
+//   not copy this tab's sessionStorage into it;
+// - the code goes back over BroadcastChannel, window.opener and a localStorage "storage"
+//   event, whichever arrives first; only same-origin pages can use any of them;
+// - the tab that opened the window closes it too, while it still holds a live handle.
+//
+// A key this browser already holds for a provider is reused: Connect checks the saved key
+// with the provider and only opens a sign-in when there is none, or the provider no longer
+// accepts it.
 
 import { challengeFor, randomText, redirectSignInAvailability } from "./pkce.js";
 import { createStore } from "./store.js";
 
 const PENDING_ITEM = "connect-llm-provider-pending-v1";
+// localStorage: { [state]: startedAt } for sign-ins running in their own window.
+const WINDOWS_ITEM = "connect-llm-provider-windows-v1";
+// localStorage: the reply a sign-in window hands back when no other channel works.
+const REPLY_ITEM = "connect-llm-provider-reply-v1";
+const ACK_ITEM = "connect-llm-provider-ack-v1";
 const CHANNEL = "connect-llm-provider-v1";
 // A state that starts with this marks a sign-in running in its own window.
 const POPUP_STATE = "bcp.";
+const WINDOW_NOTE_LIFETIME_MS = 35 * 60 * 1000;
 
 /**
  * Error codes in results. `messageFor()` in strings.js turns them into words.
- * @typedef {"denied"|"cancelled"|"popup_blocked"|"state_mismatch"|"wrong_issuer"|"expired"|"exchange_failed"|"storage_blocked"|"insecure"|"framed"|"no_popup"|"save_failed"} ErrorCode
+ * @typedef {"denied"|"cancelled"|"popup_blocked"|"state_mismatch"|"wrong_issuer"|"expired"|"exchange_failed"|"storage_blocked"|"insecure"|"framed"|"no_popup"|"save_failed"|"saved_key_invalid"} ErrorCode
  */
 
 /**
@@ -33,6 +54,8 @@ const POPUP_STATE = "bcp.";
  * @property {ErrorCode} [code]
  * @property {string} [reason]   The provider's own words, when it gave any.
  * @property {import("./store.js").Profile} [profile]
+ * @property {boolean} [reused]  Connected with a key this browser already held: no new key was made.
+ * @property {boolean} [closed]  With "relayed": whether this window managed to close itself.
  */
 
 /** Whether a provider's sign-in can run on this page, and why not. */
@@ -59,6 +82,77 @@ export function signInHost(provider, regionId) {
   }
 }
 
+// ── key limits ───────────────────────────────────────────────────────────────
+
+/** The key expiries the OAuth sign-ins of Otari and OpenRouter accept. */
+export const KEY_EXPIRATIONS = ["1-hour", "1-day", "7-days", "30-days", "90-days", "180-days", "1-year", "never"];
+
+/**
+ * A spending limit and expiry to suggest for a provider's new key, checked against what the
+ * provider takes. Anything it does not take is dropped. The visitor can still change both
+ * on the provider's own consent screen.
+ * @param {any} provider
+ * @param {{limit?: string|number|null, expiration?: string|null}} [asked]
+ * @returns {{limit?: string, expiration?: string}}
+ */
+export function keyOptionsFor(provider, asked = {}) {
+  const caps = provider?.keyOptions;
+  if (!caps) return {};
+  const out = {};
+  const limit = "limit" in asked ? asked.limit : caps.limit?.default;
+  if (caps.limit && limit !== undefined && limit !== null && String(limit).trim() !== "") {
+    const n = Number(String(limit).trim().replace(/^\$/, ""));
+    if (Number.isFinite(n) && n > 0 && n < 1_000_000) out.limit = String(Math.round(n * 100) / 100);
+  }
+  const expiration = "expiration" in asked ? asked.expiration : caps.expiration?.default;
+  if (caps.expiration && expiration && (caps.expiration.choices || KEY_EXPIRATIONS).includes(expiration)) out.expiration = expiration;
+  return out;
+}
+
+// ── saved keys ───────────────────────────────────────────────────────────────
+
+/** The model address a provider's key for this region goes to. */
+function routerFor(provider, regionId) {
+  return provider.regions?.find((r) => r.id === regionId)?.router || provider.router;
+}
+
+/**
+ * The key this browser already holds for a provider (and account region), or null.
+ * @param {any} provider
+ * @param {{store?: ReturnType<typeof createStore>, regionId?: string}} [opts]
+ * @returns {import("./store.js").Profile|null}
+ */
+export function savedKeyFor(provider, { store = createStore(), regionId } = {}) {
+  const router = routerFor(provider, regionId).replace(/\/+$/, "");
+  const mine = store.load().profiles.filter((p) => p.key && p.provider === provider.id);
+  return mine.find((p) => p.router === router)
+    // A provider without regions may still route a key elsewhere (routerForKey).
+    || (!provider.regions?.length ? mine[0] : null)
+    || null;
+}
+
+/**
+ * Ask the provider whether a saved key still works.
+ * valid: true (works), false (refused, expired or revoked), null (could not tell, e.g. offline).
+ * @returns {Promise<{valid: boolean|null, limit?: string, remaining?: string, expiresAt?: string}>}
+ */
+export async function checkSavedKey(provider, profile, { fetch: fetchFn = globalThis.fetch?.bind(globalThis), timeoutMs = 8000 } = {}) {
+  if (!profile?.key) return { valid: false };
+  if (profile.expiresAt && Date.parse(profile.expiresAt) <= Date.now()) return { valid: false };
+  if (provider.checkKey) {
+    try {
+      const r = await provider.checkKey({ key: profile.key, router: profile.router, fetch: fetchFn });
+      if (r && typeof r.valid !== "undefined") return r;
+    } catch {}
+  }
+  const t = await testConnection(profile.router, profile.key, { fetch: fetchFn, timeoutMs });
+  if (t.reason === "refused") return { valid: false };
+  if (t.ok) return { valid: true };
+  return { valid: null };
+}
+
+// ── pending sign-in ──────────────────────────────────────────────────────────
+
 function readPending() {
   try {
     const p = JSON.parse(sessionStorage.getItem(PENDING_ITEM) || "null");
@@ -76,20 +170,48 @@ function takePending() {
 
 /** Whether this tab is waiting for, or coming back from, a sign-in it started. */
 export function hasPendingSignIn() {
-  return !!readPending();
+  if (readPending()) return true;
+  // A sign-in window whose browser did not copy the opening tab's sessionStorage.
+  const params = new URLSearchParams(globalThis.location?.search || "");
+  return (params.has("code") || params.has("error")) && isWindowState(params.get("state") || "");
 }
 
-async function preparePending(provider, { regionId, siteName, mode }) {
+function readWindowNotes() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(WINDOWS_ITEM) || "{}");
+    const now = Date.now();
+    return Object.fromEntries(Object.entries(raw && typeof raw === "object" ? raw : {})
+      .filter(([, t]) => typeof t === "number" && now - t < WINDOW_NOTE_LIFETIME_MS));
+  } catch {
+    return {};
+  }
+}
+function writeWindowNotes(notes) {
+  try {
+    if (Object.keys(notes).length) localStorage.setItem(WINDOWS_ITEM, JSON.stringify(notes));
+    else localStorage.removeItem(WINDOWS_ITEM);
+  } catch {}
+}
+function noteWindow(state) { writeWindowNotes({ ...readWindowNotes(), [state]: Date.now() }); }
+function forgetWindow(state) {
+  const notes = readWindowNotes();
+  if (state in notes) { delete notes[state]; writeWindowNotes(notes); }
+}
+function isWindowState(state) {
+  return !!state && (state.startsWith(POPUP_STATE) || Object.hasOwn(readWindowNotes(), state));
+}
+
+// Write the pending sign-in synchronously, before any window opens: a browser copies this
+// tab's sessionStorage into a window it opens at that moment, so the window then holds
+// the verifier and can finish the sign-in itself if this tab has gone.
+function writePending(provider, { regionId, mode }) {
   const region = provider.regions?.find((r) => r.id === regionId) || provider.regions?.[0];
-  const verifier = randomText(32);
-  const state = (mode === "popup" ? POPUP_STATE : "") + randomText(16);
-  const challenge = await challengeFor(verifier);
   const pending = {
     providerId: provider.id,
     regionId: region?.id || "",
     mode,
-    verifier,
-    state,
+    verifier: randomText(32),
+    state: (mode === "popup" ? POPUP_STATE : "") + randomText(16),
     path: location.pathname,
     search: location.search,
     hash: location.hash,
@@ -100,82 +222,180 @@ async function preparePending(provider, { regionId, siteName, mode }) {
   } catch {
     throw Object.assign(new Error("storage_blocked"), { code: "storage_blocked" });
   }
-  const url = provider.authorize({
+  if (mode === "popup") noteWindow(pending.state);
+  return pending;
+}
+
+// A popup sign-in whose window was blocked runs in this tab: same verifier, new state.
+function switchToRedirect(pending) {
+  forgetWindow(pending.state);
+  const next = { ...pending, mode: "redirect", state: pending.state.slice(POPUP_STATE.length) || randomText(16) };
+  try { sessionStorage.setItem(PENDING_ITEM, JSON.stringify(next)); } catch {}
+  return next;
+}
+
+async function authorizeUrl(provider, pending, { siteName, limit, expiration }) {
+  const region = provider.regions?.find((r) => r.id === pending.regionId) || provider.regions?.[0];
+  const challenge = await challengeFor(pending.verifier);
+  return provider.authorize({
     challenge,
-    state,
+    state: pending.state,
     region,
     clientId: location.origin,
     redirectUri: location.origin + location.pathname,
     keyLabel: keyLabelFor(siteName),
+    ...keyOptionsFor(provider, { ...(limit !== undefined ? { limit } : {}), ...(expiration !== undefined ? { expiration } : {}) }),
   });
-  return { pending, url };
 }
 
 const WINDOW_FEATURES = "popup,width=520,height=760";
 
 /**
- * Start a sign-in with a provider.
+ * Start a sign-in with a provider. Call it from a click.
+ *
+ * With `reuse` (the default), a key this browser already holds for the provider (and
+ * region) is checked with the provider first. If it still works it is used again, and no
+ * new key is made (result `reused: true`). If the provider refuses it, it is removed and
+ * the result is `failed` with code `saved_key_invalid`: a second click makes a new key.
+ * `reuse: false` always makes a new key.
  *
  * Redirect (PKCE) provider: opens the provider in a new window and resolves once that
  * window hands back the code and the key is saved. If the window is blocked, or `sameTab`
  * is set, this page goes to the provider instead; call finishSignIn() at the next load.
  * Popup provider: opens its window and waits for its message.
  *
+ * `limit` (USD) and `expiration` (one of KEY_EXPIRATIONS) are suggested for the new key
+ * where the provider takes them (provider.keyOptions); the visitor can change both on the
+ * provider's consent screen.
+ *
  * @param {any} provider
- * @param {{regionId?: string, siteName?: string, store?: ReturnType<typeof createStore>, fetch?: typeof fetch, sameTab?: boolean}} [opts]
+ * @param {{regionId?: string, siteName?: string, store?: ReturnType<typeof createStore>, fetch?: typeof fetch, sameTab?: boolean, reuse?: boolean, limit?: string|number|null, expiration?: string|null, revokeReplaced?: boolean}} [opts]
  * @returns {{done: Promise<SignInResult>, reopen: () => boolean, cancel: () => void}}
  */
 export function startSignIn(provider, opts = {}) {
+  const { store = createStore(), fetch: fetchFn = globalThis.fetch?.bind(globalThis), reuse = true } = opts;
+  if (reuse) {
+    const saved = savedKeyFor(provider, { store, regionId: opts.regionId });
+    if (saved && !(saved.expiresAt && Date.parse(saved.expiresAt) <= Date.now())) return reuseSaved(provider, saved, { store, fetch: fetchFn });
+  }
   if (provider.kind === "popup") return startPopupSignIn(provider, opts);
+  return startRedirectSignIn(provider, opts);
+}
+
+function reuseSaved(provider, saved, { store, fetch: fetchFn }) {
+  const base = { providerId: provider.id };
+  let cancelled = false;
+  let resolveDone;
+  const done = new Promise((resolve) => { resolveDone = resolve; });
+  checkSavedKey(provider, saved, { fetch: fetchFn }).then((check) => {
+    if (cancelled) return;
+    if (check.valid === false) {
+      store.remove(saved.id);
+      return resolveDone({ ...base, status: "failed", code: "saved_key_invalid" });
+    }
+    // Works, or could not be checked (offline): use it; the connection test will say.
+    const details = {};
+    if (check.limit) details.limit = check.limit;
+    if (check.expiresAt) details.expiresAt = check.expiresAt;
+    const profile = store.upsert({ ...saved, ...details }, { select: true });
+    if (profile) store.applyToTab(profile);
+    resolveDone(profile ? { ...base, status: "connected", reused: true, profile } : { ...base, status: "failed", code: "save_failed" });
+  });
+  return {
+    done,
+    reopen: () => false,
+    cancel() { cancelled = true; resolveDone({ ...base, status: "cancelled", code: "cancelled" }); },
+  };
+}
+
+function startRedirectSignIn(provider, opts) {
   const { store = createStore(), fetch: fetchFn = globalThis.fetch?.bind(globalThis), sameTab = false } = opts;
   const base = { providerId: provider.id };
   let win = null;
   let url = "";
   let finish = null;
   let cancelled = false;
+  let pending = null;
+  const features = provider.features || WINDOW_FEATURES;
   const done = new Promise((resolve) => {
     const avail = redirectSignInAvailability();
     if (!avail.ok) return resolve({ ...base, status: "failed", code: avail.reason });
+    try {
+      pending = writePending(provider, { regionId: opts.regionId, mode: sameTab ? "redirect" : "popup" });
+    } catch (e) {
+      return resolve({ ...base, status: "failed", code: e.code || "storage_blocked" });
+    }
     // Open the window now, inside the click, so the browser lets it through; the
     // provider's address follows once the PKCE challenge is ready.
-    if (!sameTab) win = globalThis.open("", `llm-${provider.id}`, provider.features || WINDOW_FEATURES);
-    preparePending(provider, { ...opts, mode: win ? "popup" : "redirect" }).then(({ pending, url: u }) => {
+    if (!sameTab) {
+      try { win = globalThis.open("", `llm-${provider.id}`, features); } catch { win = null; }
+      // A blocker can hand back a window it has already closed.
+      if (win?.closed) win = null;
+      if (!win) pending = switchToRedirect(pending);
+    }
+    authorizeUrl(provider, pending, opts).then((u) => {
       url = u;
       if (cancelled) return;
       if (!win) { location.assign(url); return; }
-      try { win.location.href = url; } catch { win = globalThis.open(url, `llm-${provider.id}`, provider.features || WINDOW_FEATURES); }
-      let channel = null;
+      try { win.location.href = url; } catch { win = globalThis.open(url, `llm-${provider.id}`, features); }
+      const listeners = [];
       let settled = false;
+      let timer = null;
       finish = (r) => {
         if (settled) return;
         settled = true;
-        try { channel?.close(); } catch {}
-        removeEventListener("message", onMessage);
+        for (const off of listeners) { try { off(); } catch {} }
         clearTimeout(timer);
+        forgetWindow(pending.state);
+        // The window may be gone before it cleans up after itself.
+        for (const item of [REPLY_ITEM, ACK_ITEM]) {
+          try { if (JSON.parse(localStorage.getItem(item) || "null")?.state === pending.state) localStorage.removeItem(item); } catch {}
+        }
+        // This tab opened the window, so it may close it while it still holds a live
+        // handle (the window's own close() can be refused after a cross-origin trip).
+        try { win?.close(); } catch {}
         resolve(r);
       };
       const onCallback = async (search, reply) => {
         const params = new URLSearchParams(search || "");
         if (params.get("state") !== pending.state || settled) return; // not ours
         reply({ state: pending.state });
-        const p = takePending();
-        if (!p) return finish({ ...base, status: "failed", code: "expired" });
-        finish(await completeCallback(provider, p, params, { store, fetch: fetchFn }));
+        // This tab's own copy of the sign-in, so a later sign-in in another part of the page
+        // can't swap it; the stored one is dropped if it is still this one.
+        if (readPending()?.state === pending.state) takePending();
+        finish(await completeCallback(provider, pending, params, { store, fetch: fetchFn, revokeReplaced: opts.revokeReplaced }));
       };
       try {
-        channel = new BroadcastChannel(CHANNEL);
+        const channel = new BroadcastChannel(CHANNEL);
         channel.onmessage = (ev) => {
           if (ev.data?.type === "callback") onCallback(ev.data.search, (m) => channel.postMessage({ type: "ack", ...m }));
         };
+        listeners.push(() => channel.close());
       } catch {}
       const onMessage = (ev) => {
         if (ev.origin !== location.origin || ev.data?.type !== "connect-llm-provider:callback") return;
         onCallback(ev.data.search, (m) => { try { ev.source?.postMessage({ type: "connect-llm-provider:ack", ...m }, location.origin); } catch {} });
       };
       addEventListener("message", onMessage);
-      const timer = setTimeout(() => { takePending(); finish({ ...base, status: "failed", code: "expired" }); }, provider.lifetimeMs);
+      listeners.push(() => removeEventListener("message", onMessage));
+      const onStorage = (ev) => {
+        if (ev.key !== REPLY_ITEM || !ev.newValue) return;
+        let reply = null;
+        try { reply = JSON.parse(ev.newValue); } catch {}
+        if (reply?.state !== pending.state) return;
+        onCallback(reply.search, (m) => { try { localStorage.setItem(ACK_ITEM, JSON.stringify({ ...m, at: Date.now() })); } catch {} });
+      };
+      addEventListener("storage", onStorage);
+      listeners.push(() => removeEventListener("storage", onStorage));
+      // A reply that arrived before this tab listened (or while it slept) waits in storage.
+      try {
+        const early = JSON.parse(localStorage.getItem(REPLY_ITEM) || "null");
+        if (early?.state === pending.state) onStorage({ key: REPLY_ITEM, newValue: JSON.stringify(early) });
+      } catch {}
+      timer = setTimeout(() => { takePending(); finish({ ...base, status: "failed", code: "expired" }); }, provider.lifetimeMs);
     }).catch((e) => {
       try { win?.close(); } catch {}
+      forgetWindow(pending.state);
       resolve({ ...base, status: "failed", code: e.code || "storage_blocked" });
     });
   });
@@ -184,12 +404,13 @@ export function startSignIn(provider, opts = {}) {
     // "Open tab again": the same sign-in, so the code still matches this tab's verifier.
     reopen() {
       if (!url) return false;
-      win = globalThis.open(url, `llm-${provider.id}`, provider.features || WINDOW_FEATURES);
+      win = globalThis.open(url, `llm-${provider.id}`, features);
       return !!win;
     },
     cancel() {
       cancelled = true;
       takePending();
+      if (pending) forgetWindow(pending.state);
       try { win?.close(); } catch {}
       if (finish) finish({ ...base, status: "cancelled", code: "cancelled" });
     },
@@ -200,8 +421,8 @@ export function startSignIn(provider, opts = {}) {
 export async function startRedirect(provider, opts = {}) {
   const avail = redirectSignInAvailability();
   if (!avail.ok) throw Object.assign(new Error(avail.reason), { code: avail.reason });
-  const { url } = await preparePending(provider, { ...opts, mode: "redirect" });
-  location.assign(url);
+  const pending = writePending(provider, { regionId: opts.regionId, mode: "redirect" });
+  location.assign(await authorizeUrl(provider, pending, opts));
 }
 
 // Put the address back as it was before the sign-in, so the code leaves the address bar
@@ -218,7 +439,7 @@ function restoreAddress(pending, params) {
   try { history.replaceState(history.state, "", address); } catch {}
 }
 
-async function completeCallback(provider, pending, params, { store, fetch: fetchFn }) {
+async function completeCallback(provider, pending, params, { store, fetch: fetchFn, revokeReplaced }) {
   const base = { providerId: provider.id };
   const region = provider.regions?.find((r) => r.id === pending.regionId) || provider.regions?.[0];
   const code = params.get("code") || "";
@@ -243,7 +464,7 @@ async function completeCallback(provider, pending, params, { store, fetch: fetch
   } catch (e) {
     return { ...base, status: "failed", code: "exchange_failed", reason: e.message };
   }
-  const profile = saveConnected(store, provider, key, region);
+  const profile = saveConnected(store, provider, key, region, { fetch: fetchFn, revokeReplaced });
   return profile ? { ...base, status: "connected", profile } : { ...base, status: "failed", code: "save_failed" };
 }
 
@@ -251,41 +472,53 @@ async function completeCallback(provider, pending, params, { store, fetch: fetch
  * Run once, early, on every page load, before anything reads the saved setup.
  *
  * - In the window a sign-in opened: hands the code to the tab that started it and closes
- *   (status "relayed"). If that tab is gone, it finishes the sign-in itself.
+ *   (status "relayed"; `closed` says whether the browser let it close). If that tab is
+ *   gone, it finishes the sign-in itself.
  * - In a tab that came back from a same-tab sign-in: swaps the code for a key and saves it.
  * - Otherwise it does nothing and returns null. A page's own ?code= is left alone.
  *
  * @param {{providers: any[], store?: ReturnType<typeof createStore>, fetch?: typeof fetch, relayWaitMs?: number}} opts
  * @returns {Promise<SignInResult|null>}
  */
-export async function finishSignIn({ providers, store = createStore(), fetch: fetchFn = globalThis.fetch?.bind(globalThis), relayWaitMs = 1500 }) {
+export async function finishSignIn({ providers, store = createStore(), fetch: fetchFn = globalThis.fetch?.bind(globalThis), relayWaitMs = 4000 }) {
   const params = new URLSearchParams(location.search);
   const state = params.get("state") || "";
   const looksLikeReply = params.has("code") || params.has("error");
-  if (looksLikeReply && state.startsWith(POPUP_STATE)) {
+  // Browsers copy sessionStorage into a window a page opens. That copy must not finish
+  // the sign-in while the tab that started it is still there.
+  const copy = readPending();
+  // This page is a sign-in window coming back when its state says so, when the tab that
+  // opened it noted that state, or when this tab's own pending sign-in ran in a window
+  // (a window never comes back to the tab that opened it).
+  if (looksLikeReply && (isWindowState(state) || (copy?.mode === "popup" && params.has("state")))) {
     const search = location.search;
-    // Browsers copy sessionStorage into a window a page opens. That copy must not
-    // finish the sign-in while the tab that started it is still there.
-    const copy = readPending();
     restoreAddress(copy, params);
     if (await relay(search, state, relayWaitMs)) {
       try { sessionStorage.removeItem(PENDING_ITEM); } catch {}
-      try { globalThis.close(); } catch {}
-      return { providerId: copy?.providerId || "", status: "relayed" };
+      return { providerId: copy?.providerId || "", status: "relayed", closed: await closeSelf() };
     }
+    // The opening tab is gone: finish here, with this window's copy of the sign-in.
+    forgetWindow(state);
     const own = takePending();
     const provider = own && providers.find((p) => p.id === own.providerId && p.kind === "redirect");
-    if (!provider || own.state !== state) return { providerId: own?.providerId || "", status: "failed", code: "expired" };
+    if (!provider || own.state !== state) return { providerId: own?.providerId || "", status: "failed", code: own ? "state_mismatch" : "expired" };
     return completeCallback(provider, own, new URLSearchParams(search), { store, fetch: fetchFn });
   }
-  const pending = readPending();
-  if (!pending || pending.mode === "popup") return null;
+  if (!copy || copy.mode === "popup") return null;
   takePending();
-  const provider = providers.find((p) => p.id === pending.providerId && p.kind === "redirect");
-  restoreAddress(pending, params);
+  const provider = providers.find((p) => p.id === copy.providerId && p.kind === "redirect");
+  restoreAddress(copy, params);
   if (!provider) return null;
-  if (!looksLikeReply) return Date.now() - pending.startedAt > provider.lifetimeMs ? null : { providerId: provider.id, status: "cancelled", code: "cancelled" };
-  return completeCallback(provider, pending, params, { store, fetch: fetchFn });
+  if (!looksLikeReply) return Date.now() - copy.startedAt > provider.lifetimeMs ? null : { providerId: provider.id, status: "cancelled", code: "cancelled" };
+  return completeCallback(provider, copy, params, { store, fetch: fetchFn });
+}
+
+// Close this sign-in window. True once it is closed; a browser may refuse, e.g. after a
+// provider's Cross-Origin-Opener-Policy turned it into a window no script opened.
+async function closeSelf() {
+  try { globalThis.close(); } catch {}
+  await new Promise((r) => setTimeout(r, 150));
+  return !!globalThis.closed;
 }
 
 // Hand the reply to the tab that started the sign-in; true once it answers.
@@ -293,25 +526,38 @@ function relay(search, state, waitMs) {
   return new Promise((resolve) => {
     let channel = null;
     let t = null;
+    let settled = false;
     const done = (ok) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(t);
       try { channel?.close(); } catch {}
       removeEventListener("message", onAck);
+      removeEventListener("storage", onStorageAck);
+      try { localStorage.removeItem(REPLY_ITEM); } catch {}
       resolve(ok);
     };
     const onAck = (ev) => { if (ev.origin === location.origin && ev.data?.type === "connect-llm-provider:ack" && ev.data.state === state) done(true); };
+    const onStorageAck = (ev) => {
+      if (ev.key !== ACK_ITEM || !ev.newValue) return;
+      try { if (JSON.parse(ev.newValue).state === state) { localStorage.removeItem(ACK_ITEM); done(true); } } catch {}
+    };
     addEventListener("message", onAck);
+    addEventListener("storage", onStorageAck);
     try {
       channel = new BroadcastChannel(CHANNEL);
       channel.onmessage = (ev) => { if (ev.data?.type === "ack" && ev.data.state === state) done(true); };
       channel.postMessage({ type: "callback", search });
     } catch {}
     try { globalThis.opener?.postMessage({ type: "connect-llm-provider:callback", search }, location.origin); } catch {}
+    // Last resort for browsers without BroadcastChannel and windows cut off from their
+    // opener. The code is single-use and useless without the opening tab's verifier.
+    try { localStorage.setItem(REPLY_ITEM, JSON.stringify({ state, search, at: Date.now() })); } catch {}
     t = setTimeout(() => done(false), waitMs);
   });
 }
 
-function startPopupSignIn(provider, { store = createStore() } = {}) {
+function startPopupSignIn(provider, { store = createStore(), fetch: fetchFn, revokeReplaced } = {}) {
   const base = { providerId: provider.id };
   let win = null;
   let finish = null;
@@ -333,7 +579,7 @@ function startPopupSignIn(provider, { store = createStore() } = {}) {
       if (ev.origin !== provider.origin || ev.source !== win) return;
       const key = provider.accept(ev.data);
       if (!key) return;
-      const profile = saveConnected(store, provider, key);
+      const profile = saveConnected(store, provider, key, undefined, { fetch: fetchFn, revokeReplaced });
       finish(profile ? { ...base, status: "connected", profile } : { ...base, status: "failed", code: "save_failed" });
     };
     addEventListener("message", onMessage);
@@ -354,18 +600,38 @@ export function startPopup(provider, opts) {
   return startPopupSignIn(provider, opts).done;
 }
 
-function saveConnected(store, provider, key, region) {
+function saveConnected(store, provider, key, region, { fetch: fetchFn, revokeReplaced = true } = {}) {
   const router = provider.routerForKey?.(key) || region?.router || provider.router;
   const regionLabel = region && provider.regions?.length > 1 && region.id !== provider.regions[0].id ? ` ${region.id.toUpperCase()}` : "";
+  const before = store.load().profiles.find((p) => p.provider === provider.id && p.router === router.replace(/\/+$/, ""));
   const profile = store.upsert({
     name: provider.name + regionLabel,
     provider: provider.id,
     key,
     router,
     model: provider.model,
+    // A new key: what the old one said about its limit and expiry no longer holds.
+    limit: undefined,
+    expiresAt: undefined,
   }, { select: true });
   if (profile) store.applyToTab(profile);
+  // The key this one replaces in this browser would otherwise stay alive, unused, on the
+  // provider. Revoke it where the provider lets a key revoke itself.
+  if (profile && revokeReplaced && before?.key && before.key !== key) revokeKey(provider, before, { fetch: fetchFn });
   return profile;
+}
+
+/**
+ * Revoke a key at the provider, where the provider lets a key revoke itself (Otari).
+ * Resolves true when revoked, false when the provider can't or refused.
+ */
+export async function revokeKey(provider, profile, { fetch: fetchFn = globalThis.fetch?.bind(globalThis) } = {}) {
+  if (!provider?.revokeKey || !profile?.key) return false;
+  try {
+    return !!(await provider.revokeKey({ key: profile.key, router: profile.router, fetch: fetchFn }));
+  } catch {
+    return false;
+  }
 }
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);

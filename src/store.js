@@ -23,6 +23,8 @@ const MAX_PROFILES = 12;
  * @property {string} model
  * @property {string} router    OpenAI-compatible base URL, e.g. https://api.otari.ai/api/v1
  * @property {string} [provider] Provider id that made it (otari, openrouter, ...).
+ * @property {string} [limit]    The key's spending limit as the provider reported it, e.g. "$5.00".
+ * @property {string} [expiresAt] When the key expires (ISO 8601), when the provider said.
  * @property {boolean} runner
  * @property {string} updatedAt
  */
@@ -90,6 +92,14 @@ export function createStore(options = {}) {
       try { local().removeItem(names.storeKey); } catch {}
       this.applyToTab(null);
       return empty();
+    },
+    /**
+     * Stop using the setup in use, but keep it saved, so connecting to the same provider
+     * again reuses its key instead of making a new one.
+     */
+    deselect() {
+      this.applyToTab(null);
+      return this.select("");
     },
     /** Select a saved setup ("" selects none, which means the site's built-in helper). */
     select(id) {
@@ -162,6 +172,9 @@ export function normalizeProfile(raw) {
     updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : "",
   };
   if (raw.provider) out.provider = String(raw.provider).slice(0, 40);
+  // What the provider said about the key: its spending limit ("$5.00") and expiry (ISO).
+  if (typeof raw.limit === "string" && raw.limit) out.limit = raw.limit.slice(0, 40);
+  if (typeof raw.expiresAt === "string" && !Number.isNaN(Date.parse(raw.expiresAt))) out.expiresAt = raw.expiresAt;
   return out;
 }
 

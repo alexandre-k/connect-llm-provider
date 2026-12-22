@@ -33,16 +33,33 @@
  * @property {string} [site]      The provider's site as visitors know it, e.g. "otari.ai".
  * @property {(ctx: {key: string, router: string, fetch: typeof fetch}) => Promise<{limit?: string}|null>} [describeKey]
  *   Optional: what the provider says about a key, such as its spending limit.
+ * @property {(ctx: {key: string, router: string, fetch: typeof fetch}) => Promise<{valid: boolean|null, limit?: string, remaining?: string, expiresAt?: string}>} [checkKey]
+ *   Optional: whether a saved key still works. Without it, the key is tried on `router`/models.
+ * @property {(ctx: {key: string, router: string, fetch: typeof fetch}) => Promise<boolean>} [revokeKey]
+ *   Optional: revoke a key at the provider, for providers that let a key revoke itself.
+ * @property {KeyOptions} [keyOptions]
+ *   What the sign-in lets this site suggest for the new key. Without it, the provider sets
+ *   the key's limits on its own (e.g. a wallet's popup).
  * @property {Region[]} [regions]
  */
+
+/**
+ * @typedef {object} KeyOptions
+ * @property {{default?: string}} [limit]   The sign-in takes a spending limit in USD.
+ * @property {{default?: string, choices?: string[]}} [expiration]  The sign-in takes an expiry.
+ */
+
+/** The expiries the Otari and OpenRouter consent screens take. */
+const EXPIRATIONS = ["1-hour", "1-day", "7-days", "30-days", "90-days", "180-days", "1-year", "never"];
 
 /**
  * A redirect (OAuth + PKCE) sign-in provider.
  * @param {object} cfg
  * @param {string} cfg.id
  * @param {string} cfg.name
- * @param {(ctx: {challenge:string, state:string, redirectUri:string, clientId:string, region?:Region, keyLabel:string}) => string} cfg.authorize
- *   Returns the provider URL to send the visitor to.
+ * @param {(ctx: {challenge:string, state:string, redirectUri:string, clientId:string, region?:Region, keyLabel:string, limit?:string, expiration?:string}) => string} cfg.authorize
+ *   Returns the provider URL to send the visitor to. `limit` and `expiration` are set only
+ *   when the provider declares them in `keyOptions` and the site or visitor picked them.
  * @param {(ctx: {code:string, verifier:string, redirectUri:string, clientId:string, region?:Region, fetch: typeof fetch}) => Promise<string>} cfg.exchange
  *   Swaps the one-time code for a key.
  * @param {(params: URLSearchParams, region?: Region) => string|null} [cfg.checkReply]
@@ -101,7 +118,13 @@ async function post(fetchFn, url, init, who) {
  * origin. Each account region (US, EU) signs in, names itself as issuer and swaps
  * codes on its own host, and its keys only work at that region's API.
  * Addresses follow cognizant-ai-labs/agentic-web docs/providers/otari.md (Dec 2026).
- * @param {{model?: string, limit?: string, expiration?: string, us?: Partial<Region>, eu?: Partial<Region>}} [opts]
+ *
+ * Its consent screen takes a suggested spending limit (USD) and expiry, which the visitor
+ * can change or remove before approving. A key can revoke itself (RFC 7009 at
+ * /oauth/apps/revoke), so a key this browser replaces is revoked.
+ * @param {{model?: string, limit?: string|null, expiration?: string|null, us?: Partial<Region>, eu?: Partial<Region>}} [opts]
+ *   limit/expiration: the defaults suggested when the site or visitor picks none ("5" and
+ *   "30-days" unless set; null suggests none).
  */
 export function otari(opts = {}) {
   const regions = [
@@ -110,6 +133,7 @@ export function otari(opts = {}) {
       issuer: "https://api.otari.ai",
       authorizeUrl: "https://api.otari.ai/api/v1/oauth/apps/authorize",
       tokenUrl: "https://api.otari.ai/api/v1/oauth/apps/token",
+      revokeUrl: "https://api.otari.ai/api/v1/oauth/apps/revoke",
       router: "https://api.otari.ai/api/v1",
       ...opts.us,
     },
@@ -118,6 +142,7 @@ export function otari(opts = {}) {
       issuer: "https://eu.api.otari.ai",
       authorizeUrl: "https://eu.api.otari.ai/api/v1/oauth/apps/authorize",
       tokenUrl: "https://eu.api.otari.ai/api/v1/oauth/apps/token",
+      revokeUrl: "https://eu.api.otari.ai/api/v1/oauth/apps/revoke",
       router: "https://eu.api.otari.ai/api/v1",
       ...opts.eu,
     },
@@ -135,7 +160,11 @@ export function otari(opts = {}) {
     regions,
     // An EU key only works at the EU API; the US API answers 421.
     routerForKey: (key) => (String(key).startsWith("otk_v1_eu_") ? regions[1].router : regions[0].router),
-    authorize({ challenge, state, redirectUri, clientId, region }) {
+    keyOptions: {
+      limit: { default: opts.limit === undefined ? "5" : opts.limit ?? undefined },
+      expiration: { default: opts.expiration === undefined ? "30-days" : opts.expiration ?? undefined, choices: EXPIRATIONS },
+    },
+    authorize({ challenge, state, redirectUri, clientId, region, limit, expiration }) {
       const url = new URL((region || regions[0]).authorizeUrl);
       url.searchParams.set("client_id", clientId);
       url.searchParams.set("redirect_uri", redirectUri);
@@ -143,9 +172,22 @@ export function otari(opts = {}) {
       url.searchParams.set("state", state);
       url.searchParams.set("code_challenge", challenge);
       url.searchParams.set("code_challenge_method", "S256");
-      url.searchParams.set("limit", opts.limit || "5");
-      url.searchParams.set("expiration", opts.expiration || "30-days");
+      if (limit) url.searchParams.set("limit", limit);
+      if (expiration) url.searchParams.set("expiration", expiration);
       return url.toString();
+    },
+    // RFC 7009: unknown and already revoked keys also answer 200.
+    async revokeKey({ key, fetch }) {
+      const region = String(key).startsWith("otk_v1_eu_") ? regions[1] : regions[0];
+      const r = await fetch(region.revokeUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ token: key, token_type_hint: "access_token" }),
+        cache: "no-store",
+        credentials: "omit",
+        signal: AbortSignal.timeout(10000),
+      });
+      return r.ok;
     },
     checkReply(params, region) {
       const iss = params.get("iss") || "";
@@ -165,7 +207,13 @@ export function otari(opts = {}) {
 
 /**
  * OpenRouter. No app registration; the visitor approves a key named after the site.
- * @param {{model?: string}} [opts]
+ *
+ * Its sign-in takes a suggested credit limit (USD) and expiry, which the visitor can change
+ * before approving (both default to none). Its key endpoint reports a key's limit, what is
+ * left and its expiry, so a saved key is checked there. A key can't revoke itself: the
+ * visitor deletes it at openrouter.ai/settings/keys.
+ * @param {{model?: string, limit?: string|null, expiration?: string|null}} [opts]
+ *   limit/expiration: defaults to suggest when the site or visitor picks none.
  */
 export function openrouter(opts = {}) {
   return pkceProvider({
@@ -179,26 +227,27 @@ export function openrouter(opts = {}) {
     keyPrefix: "sk-or-",
     manageUrl: "https://openrouter.ai/settings/keys",
     lifetimeMs: 10 * 60 * 1000,
-    authorize({ challenge, state, redirectUri, keyLabel }) {
+    keyOptions: {
+      limit: { default: opts.limit ?? undefined },
+      expiration: { default: opts.expiration ?? undefined, choices: EXPIRATIONS },
+    },
+    authorize({ challenge, state, redirectUri, keyLabel, limit, expiration }) {
       const url = new URL("https://openrouter.ai/auth");
       url.searchParams.set("callback_url", redirectUri);
       url.searchParams.set("code_challenge", challenge);
       url.searchParams.set("code_challenge_method", "S256");
       url.searchParams.set("state", state);
       if (keyLabel) url.searchParams.set("key_label", keyLabel.slice(0, 100));
+      if (limit) url.searchParams.set("limit", limit);
+      if (expiration) url.searchParams.set("expiration", expiration);
       return url.toString();
     },
     // OpenRouter's key endpoint reports the key's credit limit (null when it has none).
     async describeKey({ key, fetch }) {
-      try {
-        const r = await fetch("https://openrouter.ai/api/v1/key", { headers: { Authorization: `Bearer ${key}` }, cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(10000) });
-        if (!r.ok) return null;
-        const limit = (await r.json())?.data?.limit;
-        return typeof limit === "number" ? { limit: `$${limit.toFixed(2)}` } : null;
-      } catch {
-        return null;
-      }
+      const c = await openrouterKeyInfo(key, fetch);
+      return c.limit ? { limit: c.limit } : null;
     },
+    checkKey: ({ key, fetch }) => openrouterKeyInfo(key, fetch),
     async exchange({ code, verifier, fetch }) {
       const reply = await post(fetch, "https://openrouter.ai/api/v1/auth/keys", {
         headers: { "Content-Type": "application/json" },
@@ -211,11 +260,36 @@ export function openrouter(opts = {}) {
   });
 }
 
+// GET /api/v1/key: limit, limit_remaining and expires_at of the calling key.
+async function openrouterKeyInfo(key, fetchFn) {
+  let r;
+  try {
+    r = await fetchFn("https://openrouter.ai/api/v1/key", { headers: { Authorization: `Bearer ${key}` }, cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(10000) });
+  } catch {
+    return { valid: null };
+  }
+  if (r.status === 401 || r.status === 403) return { valid: false };
+  if (!r.ok) return { valid: null };
+  const d = (await readJson(r))?.data || {};
+  const out = { valid: true };
+  if (typeof d.limit === "number") out.limit = `$${d.limit.toFixed(2)}`;
+  if (typeof d.limit_remaining === "number") {
+    out.remaining = `$${d.limit_remaining.toFixed(2)}`;
+    if (d.limit_remaining <= 0) out.valid = false;
+  }
+  if (typeof d.expires_at === "string" && d.expires_at) {
+    out.expiresAt = d.expires_at;
+    if (Date.parse(d.expires_at) <= Date.now()) out.valid = false;
+  }
+  return out;
+}
+
 /**
  * Packetwraith Pay: a prepaid credits wallet. The site must be registered with the
  * wallet (its `app` id and origin). The wallet's popup posts
  * {type: "billing:connected", app, api_key} to this exact origin, and the key is spent
- * at the wallet's model gateway.
+ * at the wallet's model gateway. The wallet's own window sets what the key may spend, so this
+ * site suggests no limit or expiry for it.
  * @param {{app: string, wallet?: string, router?: string, model?: string, services?: string[]}} opts
  */
 export function packetwraithPay(opts) {
