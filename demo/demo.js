@@ -1,13 +1,12 @@
 // The demo page's script: every provider, exactly as a site runs it, then a message sent
 // with the key it saved. Otari, OpenRouter, NanoGPT and Pollinations sign in with no
 // registration. Poe, Hugging Face and Packetwraith Pay only sign in for a registered site,
-// so they show once their ID is saved in the form on this page. The ten paste-a-key
-// providers (OpenAI, Anthropic, Gemini…) take a key the visitor makes on their site; the
-// three that refuse web pages show as unavailable, since this demo has no relay.
+// so they show once their ID is saved in the form on this page. The seven paste-a-key
+// providers (OpenAI, Anthropic, Gemini…) take a key the visitor makes on their site.
 import {
   defineConnectLlmProvider, finishSignIn, createStore, keyHint,
   otari, openrouter, nanogpt, pollinations, poe, huggingface, packetwraithPay,
-  keyProviders, headersFor,
+  keyProviders, callModel,
 } from "../src/index.js";
 
 const panel = document.querySelector("connect-llm-provider");
@@ -83,13 +82,13 @@ sendBtn.onclick = async () => {
   sendBtn.disabled = true;
   answer.textContent = "…";
   try {
-    const r = await fetch(`${setup.router}/chat/completions`, {
-      method: "POST",
-      headers: headersFor(setup, providers), // Bearer key, JSON, and any header the provider needs (Anthropic's)
-      body: JSON.stringify({ model: setup.model, messages: [{ role: "user", content: promptEl.value }], max_tokens: 200 }),
-    });
+    // callModel sends the key, the model and any header the provider needs (Anthropic's).
+    // A 429 or 503 marks the model busy, and the panel leaves it out until it's back.
+    const r = await callModel(setup, { messages: [{ role: "user", content: promptEl.value }], max_tokens: 200 }, { providers });
     const body = await r.json().catch(() => null);
-    answer.textContent = r.ok ? (body?.choices?.[0]?.message?.content ?? "(empty answer)") : `The provider answered ${r.status}: ${body?.error?.message || "no details"}`;
+    answer.textContent = r.ok ? (body?.choices?.[0]?.message?.content ?? "(empty answer)")
+      : r.status === 429 || r.status === 503 ? `${setup.model} is busy right now (${r.status}). Pick another model in the panel, or try again in a few minutes.`
+      : `The provider answered ${r.status}: ${body?.error?.message || "no details"}`;
   } catch (e) {
     answer.textContent = `The request failed: ${e.message}`;
   } finally {

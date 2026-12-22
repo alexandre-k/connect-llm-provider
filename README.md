@@ -11,8 +11,8 @@ they picked.
 - **Built-in providers**: Otari by Mozilla.ai (US and EU accounts), OpenRouter, and the
   Packetwraith Pay credits wallet. **Optional**, off unless you add them: NanoGPT, Poe,
   Hugging Face Inference Providers and Pollinations (see [More providers](#more-providers-optional)),
-  and ten providers that take a pasted key: OpenAI, Anthropic, Google Gemini, xAI, DeepSeek,
-  Mistral, Groq, Together AI, Fireworks AI and Cerebras (see [Providers that take a pasted key](#providers-that-take-a-pasted-key)).
+  and seven providers that take a pasted key: OpenAI, Anthropic, Google Gemini, xAI, DeepSeek,
+  Fireworks AI and Cerebras (see [Providers that take a pasted key](#providers-that-take-a-pasted-key)).
   Add your own in a few lines with `pkceProvider()` (OAuth 2.0 + PKCE) or `popupProvider()`
   (popup + postMessage).
 - **Errors handled for you**: every way a sign-in can stop (denied, cancelled, pop-up
@@ -39,6 +39,16 @@ npm install connect-llm-provider
 ```
 
 ## Use
+
+The shortest version is two lines, with no settings: Otari and OpenRouter, and the panel
+finishes the sign-in by itself ([examples/minimal](examples/minimal/)).
+
+```html
+<connect-llm-provider></connect-llm-provider>
+<script type="module" src="https://cdn.jsdelivr.net/npm/connect-llm-provider@0.3/src/define.js"></script>
+```
+
+With your own providers and a page that reacts to the visitor's choice:
 
 ```html
 <connect-llm-provider site-name="My Site" reload></connect-llm-provider>
@@ -89,21 +99,44 @@ this browser.
 
 ### One key per provider, reused
 
-A key this browser already holds for a provider (and Otari account region) is used again.
-Connect then checks it with the provider instead of opening a sign-in, so reconnecting makes
-no new key. If the provider no longer accepts it (expired, revoked, or out of credit), it is
-removed and the panel says so; the next Connect makes a new key. "Get a new key" always makes
-a new one, and a new Otari key revokes the one it replaces (OpenRouter keys can't revoke
-themselves; the visitor deletes old ones at openrouter.ai/settings/keys).
+A key this browser already holds for a provider (and Otari account region) is used again:
+the tile's button reads **Connect again**, and it checks the key with the provider instead of
+opening a sign-in, so no new key is made. If the provider no longer accepts it (expired,
+revoked, or out of credit), it is removed and the panel says so. A saved key that has passed
+its expiry date shows plain **Connect**, which makes a new one. **Replace key** always makes a
+new one, and a new Otari or NanoGPT key revokes the one it replaces.
 
-Disconnect stops using the key on this page and keeps it saved. Remove (in the saved list)
-forgets it, and revokes it where the provider allows.
+Disconnect stops using the key on this page and keeps it saved. **Remove** (in the saved
+list) forgets it in this browser and also deletes it at the provider where the provider lets
+a key revoke itself: Otari and NanoGPT (RFC 7009). The other providers only let the visitor
+delete keys in their own account (OpenRouter, Poe, Hugging Face and Pollinations sign-ins,
+and every pasted key), so the notice says the key still exists there and links to the page
+where they can delete it. **Forget all** does the same for every saved key.
 
 | Provider | Spending limit | Expiry | Saved key checked with | Old key revoked |
 |---|---|---|---|---|
 | Otari | Suggested (`limit`, USD), visitor can change | Suggested (`expiration`), visitor can change | `GET /api/v1/models` (401 when expired or revoked) | Yes (`/oauth/apps/revoke`) |
 | OpenRouter | Suggested (`limit`, USD), visitor can change | Suggested (`expiration`), visitor can change | `GET /api/v1/key` (limit, remaining, expiry, reset period) | No: delete it on openrouter.ai |
 | Packetwraith Pay | Set in the wallet's own window | Set in the wallet | `GET /models` on its gateway | No |
+
+### Busy models
+
+A provider can list a model and still refuse it for a while. OpenRouter's free models, for
+one, answer 429 when the upstream provider's shared pool is full. Call the model with
+`callModel()`, or pass your own response to `reportModelResult()`, and a 429 or 503 marks
+that model busy for its `Retry-After` (5 minutes when the reply gives none, one hour at
+most). Meanwhile the panel leaves it out of its model list, and it comes back by itself once
+the time is up. When the model in use is busy, the panel marks it "(busy)" and says when it
+will be back, so the visitor can pick another one.
+
+```js
+import { callModel } from "connect-llm-provider";
+const r = await callModel(store.active(), { messages }, { providers });
+if (r.status === 429) { /* the panel now offers the other models */ }
+```
+
+OpenRouter's default model is `openrouter/free`, OpenRouter's router that picks one of the
+free models at random for each request, so one busy free model doesn't stop the visitor.
 
 ### Without the component
 
@@ -139,7 +172,7 @@ daily, weekly or monthly cap on its own consent screen; Otari, Poe, Hugging Face
 Pollinations document neither. The key's label already carries your site's name.
 
 `savedKeyFor(provider, { regionId })` tells you whether Connect would reuse a key, so your
-button can say "Use saved key". `keyOptionsFor(provider)` and `provider.keyOptions` say which
+button can say "Connect again". `keyOptionsFor(provider)` and `provider.keyOptions` say which
 limits a provider takes and what it suggests by default.
 
 ### The sign-in window
@@ -210,8 +243,7 @@ key.
   A provider may accept only one of them (OpenRouter documents `http://localhost` callbacks
   on any port); if a sign-in is refused, try the other.
 - **OpenAI, Anthropic, Gemini, xAI, DeepSeek, Fireworks AI and Cerebras** take a key you
-  paste; "Check and save key" checks it with the provider first. Mistral, Groq and Together
-  AI show as unavailable, since the demo has no relay.
+  paste; "Check and save key" checks it with the provider first.
 - Light and Dark above the panel switch its `theme` attribute.
 - Stay on the address you started with: keys and saved IDs are kept in `localStorage` for
   that exact origin, so `localhost` and `127.0.0.1` don't share them.
@@ -281,6 +313,10 @@ connect-llm-provider {
 }
 connect-llm-provider::part(connect-button) { text-transform: uppercase; letter-spacing: .04em; }
 ```
+
+[examples/css/](examples/css/) has the same panel themed three ways, each in its own
+colors: Tailwind CSS (green, from its `@theme` tokens), Bootstrap (orange, from `--bs-*`,
+inside a card with `bare`) and Bulma (lavender, from `--bulma-primary-*`).
 
 ### Frameworks
 
@@ -413,10 +449,10 @@ provider (`GET /models`) before it saves it, so a mistyped key, a revoked one or
 that refuses this page is never saved. None of them is on by default.
 
 ```js
-import { openai, anthropic, gemini, xai, groq, keyProviders } from "connect-llm-provider/key-providers";
+import { openai, anthropic, gemini, xai, keyProviders } from "connect-llm-provider/key-providers";
 
 panel.providers = [otari(), openrouter(), openai(), anthropic(), gemini(), xai()];
-// keyProviders() gives all ten. groq({ relay: "https://example.org/api/groq" }) uses your relay.
+// keyProviders() gives all seven.
 ```
 
 | Provider | From a web page | Default model |
@@ -428,16 +464,13 @@ panel.providers = [otari(), openrouter(), openai(), anthropic(), gemini(), xai()
 | DeepSeek | Not documented | `deepseek-chat` |
 | Fireworks AI | Not documented | `accounts/fireworks/models/llama-v3p1-8b-instruct` |
 | Cerebras | Not documented | `llama3.1-8b` |
-| Mistral | No: needs `relay` | `mistral-small-latest` |
-| Groq | No: needs `relay` | `llama-3.1-8b-instant` |
-| Together AI | No: needs `relay` | `meta-llama/Llama-3.3-70B-Instruct-Turbo` |
 
-Mistral, Groq and Together AI refuse requests from web pages, so their tiles show as
-unavailable unless you pass `relay`: your own server route that forwards requests to the
-provider. A relay sees the visitor's key, so tell your visitors. None of the "from a web
-page" answers was tested from this repository; [docs/references.md](docs/references.md) links
-each source. Pick each default model yourself: the connection test lists what the key can
-use, and the visitor can switch.
+Mistral, Groq and Together AI are left out: their APIs refuse requests from web pages, so a
+key for them can't be used from the browser. None of the "from a web page" answers above was
+tested from this repository; [docs/references.md](docs/references.md) links each source. If
+one of them refuses your page, the panel says it couldn't reach the provider and saves
+nothing. Pick each default model yourself: the connection test lists what the key can use,
+and the visitor can switch.
 
 A pasted key is an account key with whatever limits the visitor set on it at the provider.
 Prefer the OAuth providers when they fit: they make a key just for your site, often with a
@@ -453,8 +486,9 @@ browser-only site, as above. None offers one yet.
 | OpenAI | Sign in with ChatGPT is identity only, for selected partners; using a ChatGPT plan for model calls is limited to open-source and locally hosted apps, through a loopback callback. API keys otherwise. | [developers.openai.com/siwc](https://developers.openai.com/siwc/quickstart), [plan usage](https://developers.openai.com/siwc/token-sharing-open-source) |
 | Anthropic | Sign in with Claude (beta) is identity; billing a customer's Claude organization needs a back end with client authentication, a pushed authorization request and an organization admin's approval. | [Sign in with Claude flow](https://platform.claude.com/docs/en/manage-claude/oauth-apps/sign-in-with-claude-flow), [endpoints and parameters](https://platform.claude.com/docs/en/manage-claude/oauth-apps/endpoints-and-parameters) |
 | Google Gemini | OAuth needs your own Google Cloud project, consent screen and scope verification; no spending limit for the visitor. | [Gemini API OAuth quickstart](https://ai.google.dev/gemini-api/docs/oauth) |
-| Mistral | API keys only. | [Mistral API keys](https://docs.mistral.ai/admin/security-access/api-keys) |
-| Groq | API keys only. | [Groq quickstart](https://console.groq.com/docs/quickstart) |
+| Mistral | API keys only, and its API refuses requests from web pages. | [Mistral API keys](https://docs.mistral.ai/admin/security-access/api-keys) |
+| Groq | API keys only, and its API refuses requests from web pages. | [Groq quickstart](https://console.groq.com/docs/quickstart) |
+| Together AI | API keys only, and its API refuses requests from web pages. | [Together AI docs](https://docs.together.ai/), [CORS write-up](https://apistatuscheck.com/blog/together-ai-api-cors-error) |
 | DeepSeek | API keys only. | [DeepSeek API docs](https://api-docs.deepseek.com/) |
 | xAI | API keys and management keys only. | [xAI management API auth](https://docs.grok.com/developers/rest-api-reference/management/auth.md) |
 | Vercel AI Gateway | API keys and OIDC tokens of your own Vercel deployments. | [AI Gateway authentication](https://vercel.com/docs/ai-gateway/authentication-and-byok/authentication) |

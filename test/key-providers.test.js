@@ -16,16 +16,16 @@ beforeEach(() => {
 });
 
 const {
-  keyProvider, keyProviders, openai, anthropic, gemini, xai, deepseek, mistral, groq, together, fireworks, cerebras,
+  keyProvider, keyProviders, openai, anthropic, gemini, xai, deepseek, fireworks, cerebras,
   headersFor, connectWithKey, availability, createStore, providerForKey, openrouter, nanogpt, defaultProviders,
 } = await import("../src/headless.js");
 
 const reply = (status, body = {}) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 describe("the ten paste-a-key providers", () => {
-  test("ten, each with an id, an OpenAI-compatible router, a model and where to make a key", () => {
+  test("seven, each with an id, an OpenAI-compatible router, a model and where to make a key", () => {
     const all = keyProviders();
-    expect(all.map((p) => p.id)).toEqual(["openai", "anthropic", "gemini", "xai", "deepseek", "mistral", "groq", "together", "fireworks", "cerebras"]);
+    expect(all.map((p) => p.id)).toEqual(["openai", "anthropic", "gemini", "xai", "deepseek", "fireworks", "cerebras"]);
     for (const p of all) {
       expect(p.kind).toBe("key");
       expect(p.router).toMatch(/^https:\/\/[^/]+\/.+/);
@@ -35,14 +35,14 @@ describe("the ten paste-a-key providers", () => {
     expect(defaultProviders().some((p) => p.kind === "key")).toBe(false);
   });
 
-  test("Mistral, Groq and Together refuse web pages, so they are off unless the site has a relay", () => {
-    for (const make of [mistral, groq, together]) {
-      expect(availability(make())).toEqual({ ok: false, reason: "server_only" });
-      const relayed = make({ relay: "https://news.example.org/api/llm/" });
-      expect(availability(relayed).ok).toBe(true);
-      expect(relayed.router).toBe("https://news.example.org/api/llm");
-      expect(relayed.relayed).toBe(true);
-    }
+  test("a provider that refuses web pages is off unless the site has a relay; none of the built-in ones does", () => {
+    const serverOnly = (relay) => keyProvider({ id: "acme", name: "Acme", router: "https://api.acme.ai/v1", model: "m", keyUrl: "https://acme.ai/keys", browser: false, relay });
+    expect(availability(serverOnly())).toEqual({ ok: false, reason: "server_only" });
+    const relayed = serverOnly("https://news.example.org/api/llm/");
+    expect(availability(relayed).ok).toBe(true);
+    expect(relayed.router).toBe("https://news.example.org/api/llm");
+    expect(relayed.relayed).toBe(true);
+    expect(keyProviders().some((p) => p.browser === false)).toBe(false);
     for (const make of [openai, anthropic, gemini, xai, deepseek, fireworks, cerebras]) expect(availability(make()).ok).toBe(true);
   });
 
@@ -86,7 +86,8 @@ describe("connectWithKey", () => {
     expect((await connectWithKey(openai(), "sk-bad", { store, fetch: async () => reply(401) })).code).toBe("key_refused");
     expect((await connectWithKey(openai(), "sk-x", { store, fetch: async () => { throw new TypeError("Failed to fetch"); } })).code).toBe("key_unreachable");
     expect((await connectWithKey(openai(), "sk-x", { store, fetch: async () => reply(500) })).code).toBe("key_http");
-    expect((await connectWithKey(groq(), "gsk_x", { store, fetch: async () => reply(200, { data: [] }) })).code).toBe("server_only");
+    const serverOnly = keyProvider({ id: "acme", name: "Acme", router: "https://api.acme.ai/v1", model: "m", keyUrl: "https://acme.ai/keys", browser: false });
+    expect((await connectWithKey(serverOnly, "acme_x", { store, fetch: async () => reply(200, { data: [] }) })).code).toBe("server_only");
     expect((await connectWithKey(xai(), "sk-not-xai", { store, fetch: async () => reply(200) })).code).toBe("key_prefix");
     expect((await connectWithKey(xai(), "", { store, fetch: async () => reply(200) })).code).toBe("key_empty");
     expect(store.load().profiles).toEqual([]);

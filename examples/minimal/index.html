@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The simplest way: one line of HTML</title>
+<style>
+  body { font: 20px/1.6 system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 20px; }
+  h1 { font-size: 32px; line-height: 1.2; }
+  pre { background: #f2f4f6; padding: 16px; border-radius: 12px; font-size: 16px; overflow-x: auto; }
+  connect-llm-provider { margin: 32px 0; }
+</style>
+</head>
+<body>
+  <h1>Bring your own AI: the simplest way</h1>
+  <p>This box is the whole thing. Press <b>Connect</b>, say yes on the AI's own site, and you're back here, connected.</p>
+
+  <!-- The component, with no settings at all. -->
+  <connect-llm-provider></connect-llm-provider>
+
+  <h2>Put it on your own page</h2>
+  <p>Copy these two lines into your page, where you want the box to show:</p>
+  <pre><code>&lt;connect-llm-provider&gt;&lt;/connect-llm-provider&gt;
+&lt;script type="module" src="https://cdn.jsdelivr.net/npm/connect-llm-provider@0.3/src/define.js"&gt;&lt;/script&gt;</code></pre>
+  <p>That's all. Visitors pick Otari or OpenRouter, approve a key with a spending limit, and the key stays in their own browser. Nothing to set up, no account to make, no server.</p>
+
+  <!-- In this repository the script comes from the source folder, so it runs without npm. -->
+  <script type="module" src="../../src/define.js"></script>
+</body>
+</html>

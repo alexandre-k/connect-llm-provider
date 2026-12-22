@@ -9,7 +9,7 @@ for (const k of ["window", "document", "HTMLElement", "customElements", "CustomE
 globalThis.isSecureContext = true;
 globalThis.self = globalThis.top = globalThis;
 
-const { defineConnectLlmProvider, otari, openrouter, packetwraithPay, pollinations, nanogpt, pkceProvider, createStore, openai, groq } = await import("../src/index.js");
+const { defineConnectLlmProvider, otari, openrouter, packetwraithPay, pollinations, nanogpt, pkceProvider, createStore, openai, keyProvider, markModelBusy, clearModelBusy } = await import("../src/index.js");
 defineConnectLlmProvider();
 
 function mount(attrs = {}) {
@@ -126,7 +126,7 @@ describe("<connect-llm-provider>", () => {
     expect(status).toContain("goes to api.otari.ai");
     expect($(el, '.status a[href="https://otari.ai/dashboard#/keys"]').textContent).toContain("Manage this key on Otari");
     expect($(el, ".tile.on .badge").textContent).toBe("Connected");
-    expect(byId(el, "go-otari").textContent).toBe("Get a new key");
+    expect(byId(el, "go-otari").textContent).toBe("Replace key");
     expect(byId(el, "result").textContent).toContain("Connection is working.");
     const options = [...byId(el, "model").options].map((o) => o.value);
     expect(options).toEqual(["alibaba/qwen3.8-flash", "meta/llama-4"]);
@@ -138,7 +138,7 @@ describe("<connect-llm-provider>", () => {
     expect(createStore().load().profiles.length).toBe(1);
     expect(createStore().active()).toBe(null);
     expect($(el, ".tile.on")).toBe(null);
-    expect(byId(el, "go-otari").textContent).toBe("Use saved key");
+    expect(byId(el, "go-otari").textContent).toBe("Connect again");
     expect($(el, '[data-provider="otari"] .note').textContent).toContain("A Otari key (…3456) is saved in this browser");
   });
 
@@ -156,7 +156,7 @@ describe("<connect-llm-provider>", () => {
     expect(createStore().load().profiles.length).toBe(1);
   });
 
-  test("a saved key the provider refuses is removed and says so; Get a new key opens the sign-in", async () => {
+  test("a saved key the provider refuses is removed and says so; Replace key opens the sign-in", async () => {
     const store = createStore();
     store.upsert({ provider: "otari", key: "otk_v1_dead123456", router: "https://api.otari.ai/api/v1", model: "m", name: "Otari" }, { select: false });
     globalThis.fetch = async () => new Response("", { status: 401 });
@@ -267,7 +267,7 @@ describe("<connect-llm-provider>", () => {
 
   test("a paste-a-key provider: field, check, save, connected; a relay-only one is off with a reason", async () => {
     const el = mount();
-    el.providers = [openai(), groq()];
+    el.providers = [openai(), keyProvider({ id: "groq", name: "Groq", router: "https://api.groq.com/openai/v1", model: "m", keyUrl: "https://console.groq.com/keys", browser: false })];
     expect($(el, ".sub").textContent).toContain("paste");
     expect(byId(el, "go-groq").disabled).toBe(true);
     expect($(el, '[data-provider="groq"] .why').textContent).toContain("doesn't accept requests from web pages");
@@ -299,5 +299,67 @@ describe("<connect-llm-provider>", () => {
       expect($(el, `[part~="${part}"]`)).toBeTruthy();
     }
     expect($$(el, "slot").map((s) => s.name)).toEqual(["before-providers", "before-account", "after-account", "after-providers"]);
+  });
+
+  test("a busy model leaves the model list, the one in use says so, and both come back", async () => {
+    const profile = connectOtari();
+    globalThis.fetch = async () => new Response(JSON.stringify({ data: [{ id: "alibaba/qwen3.8-flash" }, { id: "meta/llama-4-scout" }, { id: "busy/one" }] }), { status: 200 });
+    const el = mount();
+    el.showResult({ status: "connected", providerId: "otari", profile });
+    await tick(20);
+    const options = () => [...byId(el, "model").options].map((o) => o.textContent);
+    expect(options()).toEqual(["alibaba/qwen3.8-flash", "busy/one", "meta/llama-4-scout"]);
+    markModelBusy("https://api.otari.ai/api/v1", "busy/one", { retryAfterMs: 60000 });
+    expect(options()).toEqual(["alibaba/qwen3.8-flash", "meta/llama-4-scout"]);
+    markModelBusy("https://api.otari.ai/api/v1", "alibaba/qwen3.8-flash", { retryAfterMs: 120000 });
+    expect(options()[0]).toBe("alibaba/qwen3.8-flash (busy)");
+    expect($(el, ".more .why").textContent).toContain("is busy right now");
+    expect($(el, ".more .why").textContent).toContain("about 2 min");
+    clearModelBusy("https://api.otari.ai/api/v1", "busy/one");
+    clearModelBusy("https://api.otari.ai/api/v1", "alibaba/qwen3.8-flash");
+    expect(options()).toEqual(["alibaba/qwen3.8-flash", "busy/one", "meta/llama-4-scout"]);
+    expect($(el, ".more .why")).toBe(null);
+  });
+
+  test("an expired saved key shows Connect, not Connect again", () => {
+    const store = createStore();
+    store.upsert({ provider: "openrouter", key: "sk-or-v1-abcdef123456", router: "https://openrouter.ai/api/v1", model: "x", name: "OpenRouter", expiresAt: "2020-01-01T00:00:00Z" }, { select: false });
+    const el = mount();
+    expect(byId(el, "go-openrouter").textContent).toBe("Connect");
+    expect($(el, '[data-provider="openrouter"] .note').textContent).toContain("has expired");
+  });
+
+  test("Remove deletes the key at the provider where it can, and links to the account where it can't", async () => {
+    const store = createStore();
+    store.upsert({ provider: "otari", key: "otk_v1_abcdef123456", router: "https://api.otari.ai/api/v1", model: "m", name: "Otari" }, { select: false });
+    store.upsert({ provider: "openrouter", key: "sk-or-v1-abcdef123456", router: "https://openrouter.ai/api/v1", model: "m", name: "OpenRouter" }, { select: false });
+    const calls = [];
+    globalThis.fetch = async (url, init) => { calls.push(String(url)); return new Response("", { status: 200 }); };
+    const el = mount();
+    const removeOf = (name) => $$(el, ".item").find((li) => li.querySelector(".n").textContent === name).querySelector("button.danger-outline");
+    removeOf("Otari").click();
+    await tick(10);
+    expect(calls).toContain("https://api.otari.ai/api/v1/oauth/apps/revoke");
+    expect($(el, ".notice").textContent).toContain("Removed the Otari key from this browser and deleted it at Otari.");
+    removeOf("OpenRouter").click();
+    await tick(10);
+    expect($(el, ".notice").textContent).toContain("OpenRouter doesn't let a site delete its keys");
+    expect($(el, '.notice a[href="https://openrouter.ai/settings/keys"]').textContent).toContain("Delete it on openrouter.ai");
+    expect(createStore().load().profiles).toEqual([]);
+  });
+
+  test("Forget all deletes the keys at the providers that allow it", async () => {
+    const store = createStore();
+    store.upsert({ provider: "otari", key: "otk_v1_abcdef123456", router: "https://api.otari.ai/api/v1", model: "m", name: "Otari" }, { select: false });
+    store.upsert({ provider: "nanogpt", key: "sk-nano-abcdef123456", router: "https://api.nano-gpt.com/api/v1", model: "m", name: "NanoGPT" }, { select: false });
+    const calls = [];
+    globalThis.fetch = async (url) => { calls.push(String(url)); return new Response("", { status: 200 }); };
+    const el = mount();
+    el.providers = [otari(), nanogpt()];
+    byId(el, "clear").click();
+    byId(el, "clear-yes").click();
+    await tick(10);
+    expect(calls.sort()).toEqual(["https://api.otari.ai/api/v1/oauth/apps/revoke", "https://nano-gpt.com/oauth/revoke"]);
+    expect($(el, ".notice").textContent).toContain("deleted them at their providers");
   });
 });

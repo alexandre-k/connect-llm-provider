@@ -1,4 +1,29 @@
-# Framework examples
+# Examples
+
+| Example | What it shows | Run it |
+|---|---|---|
+| [minimal/](minimal/) | The whole thing in two lines of HTML, with no settings. | `python3 -m http.server 8000` in the repository folder, then http://localhost:8000/examples/minimal/ |
+| [css/tailwind.html](css/tailwind.html) | Tailwind CSS v4, "Forest" green: the page's `@theme` colors go into the panel's `--llm-*` properties, and `::part()` rounds its buttons. | http://localhost:8000/examples/css/tailwind.html |
+| [css/bootstrap.html](css/bootstrap.html) | Bootstrap 5.3, "Sunset" orange: the panel takes `--bs-primary`, Bootstrap's radius and font, and sits `bare` inside a Bootstrap card. | http://localhost:8000/examples/css/bootstrap.html |
+| [css/bulma.html](css/bulma.html) | Bulma 1, "Lavender": the panel's accent is built from `--bulma-primary-h`, `-s` and `-l`, and `::part(header)` restyles its title. | http://localhost:8000/examples/css/bulma.html |
+| [react/](react/), [vue/](vue/), [svelte/](svelte/) | The panel in each framework, as a Vite app. | `npm install && npm run dev` in its folder, then http://localhost:5173/ |
+
+The CSS framework pages load their framework from cdn.jsdelivr.net, so they need a
+connection; the panel itself comes from this repository's `src/`. They share
+[css/app.js](css/app.js), so they differ only in markup and colors.
+
+## Minimal
+
+```html
+<connect-llm-provider></connect-llm-provider>
+<script type="module" src="https://cdn.jsdelivr.net/npm/connect-llm-provider@0.3/src/define.js"></script>
+```
+
+With no settings, the panel offers Otari and OpenRouter, finishes the sign-in by itself when
+the visitor comes back, and keeps the key in their browser. The CDN address works once 0.3.0
+is on npm.
+
+## Frameworks
 
 The same panel in React, Vue and Svelte, each a minimal Vite app. Every one does the four
 things a site needs:
