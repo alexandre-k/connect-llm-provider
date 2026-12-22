@@ -1,41 +1,37 @@
 name: publish
-# Stages a new version on npm with npm trusted publishing (OIDC) and staged publishing: no
-# npm token is stored in this repository, and the version goes public only once a
-# maintainer approves it on npmjs.com (Staged Packages) with their two-factor code.
-# One-time setup on npmjs.com: see "Publishing a release" in the README.
+# Publishes a new version to npm with npm trusted publishing (OIDC): no npm token is stored
+# in this repository and no one-time code is needed. npm adds a provenance statement on its
+# own. The publish job runs in the "npm" environment, which must have a required reviewer
+# (Settings > Environments > npm): it waits there for that person's approval in GitHub.
+# One-time setup: see "Publishing a release" in the README.
 #
 # Runs when a GitHub release is published (its tag must be v + the package.json version,
 # e.g. v0.2.0), or by hand from the Actions tab, where "dry run" (on by default) only
-# shows what would be staged.
+# shows what would be published.
 on:
   release:
     types: [published]
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Only show what would be staged"
+        description: "Only show what would be published"
         type: boolean
         default: true
 permissions:
   contents: read
-  id-token: write   # lets npm check that this workflow, in this repository, is publishing
 concurrency:
   group: publish
   cancel-in-progress: false
 jobs:
-  publish:
-    runs-on: ubuntu-latest   # trusted publishing needs a GitHub-hosted runner
-    # Must match the environment named in the trusted publisher on npmjs.com. Add required
-    # reviewers to it in Settings > Environments to approve each publish by hand.
-    environment: npm
+  # Tests and version checks run first, so the approval below is asked only for a build
+  # that passed them.
+  check:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
           node-version: "24"
-          registry-url: "https://registry.npmjs.org"
-      # Staged publishing needs npm 11.15.0 or later (trusted publishing, 11.5.1).
-      - run: npm install -g npm@latest && npm --version
       - uses: oven-sh/setup-bun@v2
       - run: bun install
       - run: bun test
@@ -54,14 +50,26 @@ jobs:
             echo "::error::$name@$version is already on npm. Raise the version in package.json first."
             exit 1
           fi
-          echo "Staging $name@$version"
-      - name: Stage (dry run)
-        if: github.event_name == 'workflow_dispatch' && inputs.dry_run
-        run: npm stage publish --dry-run
-      # The trusted publisher on npmjs.com allows "npm stage" only, so this cannot make a
-      # version public by itself. Approve it on npmjs.com, or with `npm stage approve <id>`.
-      - name: Stage for approval
-        if: github.event_name == 'release' || !inputs.dry_run
-        run: |
-          npm stage publish
-          echo "::notice::Staged. Approve it on npmjs.com under the package's Staged Packages tab, with your 2FA code."
+          echo "Ready to publish $name@$version"
+      - name: Show what would be published
+        run: npm pack --dry-run
+
+  publish:
+    needs: check
+    if: github.event_name == 'release' || !inputs.dry_run
+    runs-on: ubuntu-latest   # trusted publishing needs a GitHub-hosted runner
+    # Must match the environment named in the trusted publisher on npmjs.com. Its required
+    # reviewer approves each publish here, in GitHub, before this job starts.
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write   # lets npm check that this workflow, in this repository, is publishing
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install -g npm@latest && npm --version
+      - run: npm publish
