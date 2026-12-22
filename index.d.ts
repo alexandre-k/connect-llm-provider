@@ -111,6 +111,20 @@ export function cerebras(opts?: KeyProviderOpts): KeyProvider;
 export function keyProviders(): KeyProvider[];
 /** Authorization, Content-Type and any header the setup's provider needs from a browser. */
 export function headersFor(setup: { key?: string; router?: string } | null, providers?: Provider[]): Record<string, string>;
+/** Mark a model busy at a router (5 minutes when not given, one hour at most). The panel leaves it out of its list meanwhile. */
+export function markModelBusy(router: string, model: string, opts?: { retryAfterMs?: number; status?: number }): void;
+export function clearModelBusy(router: string, model: string): void;
+/** When the model comes back (ms since epoch), or 0 when it's usable. */
+export function modelBusyUntil(router: string, model: string): number;
+export function nextModelReturn(): number;
+export function retryAfterMs(response: Response): number | undefined;
+/** 429 or 503 marks the setup's model busy (for its Retry-After); a success clears it. */
+export function reportModelResult(setup: { router: string; model: string } | null, response: Response): boolean;
+/** POST {router}/chat/completions with the setup's key, model and headers, and report the result. */
+export function callModel(setup: { key?: string; router: string; model: string }, body: Record<string, unknown>, opts?: { providers?: Provider[]; fetch?: typeof fetch; signal?: AbortSignal }): Promise<Response>;
+export const MODEL_STATUS_EVENT: "llm-model-status";
+/** Run fn whenever a model is marked busy or usable in this tab. Returns an unsubscribe. */
+export function onModelStatus(fn: () => void): () => void;
 /** Check a pasted key against the provider, then save it. Nothing is saved unless the provider accepts it. */
 export function connectWithKey(provider: KeyProvider, key: string, opts?: { store?: Store; fetch?: typeof fetch }):
   Promise<{ providerId: string; status: "connected"; profile: Profile; models: string[] } | { providerId: string; status: "error"; code: "key_empty" | "key_prefix" | "server_only" | "key_refused" | "key_http" | "key_unreachable" | "save_failed"; httpStatus?: number }>;

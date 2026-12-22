@@ -89,21 +89,44 @@ this browser.
 
 ### One key per provider, reused
 
-A key this browser already holds for a provider (and Otari account region) is used again.
-Connect then checks it with the provider instead of opening a sign-in, so reconnecting makes
-no new key. If the provider no longer accepts it (expired, revoked, or out of credit), it is
-removed and the panel says so; the next Connect makes a new key. "Get a new key" always makes
-a new one, and a new Otari key revokes the one it replaces (OpenRouter keys can't revoke
-themselves; the visitor deletes old ones at openrouter.ai/settings/keys).
+A key this browser already holds for a provider (and Otari account region) is used again:
+the tile's button reads **Connect again**, and it checks the key with the provider instead of
+opening a sign-in, so no new key is made. If the provider no longer accepts it (expired,
+revoked, or out of credit), it is removed and the panel says so. A saved key that has passed
+its expiry date shows plain **Connect**, which makes a new one. **Replace key** always makes a
+new one, and a new Otari or NanoGPT key revokes the one it replaces.
 
-Disconnect stops using the key on this page and keeps it saved. Remove (in the saved list)
-forgets it, and revokes it where the provider allows.
+Disconnect stops using the key on this page and keeps it saved. **Remove** (in the saved
+list) forgets it in this browser and also deletes it at the provider where the provider lets
+a key revoke itself: Otari and NanoGPT (RFC 7009). The other providers only let the visitor
+delete keys in their own account (OpenRouter, Poe, Hugging Face and Pollinations sign-ins,
+and every pasted key), so the notice says the key still exists there and links to the page
+where they can delete it. **Forget all** does the same for every saved key.
 
 | Provider | Spending limit | Expiry | Saved key checked with | Old key revoked |
 |---|---|---|---|---|
 | Otari | Suggested (`limit`, USD), visitor can change | Suggested (`expiration`), visitor can change | `GET /api/v1/models` (401 when expired or revoked) | Yes (`/oauth/apps/revoke`) |
 | OpenRouter | Suggested (`limit`, USD), visitor can change | Suggested (`expiration`), visitor can change | `GET /api/v1/key` (limit, remaining, expiry, reset period) | No: delete it on openrouter.ai |
 | Packetwraith Pay | Set in the wallet's own window | Set in the wallet | `GET /models` on its gateway | No |
+
+### Busy models
+
+A provider can list a model and still refuse it for a while. OpenRouter's free models, for
+one, answer 429 when the upstream provider's shared pool is full. Call the model with
+`callModel()`, or pass your own response to `reportModelResult()`, and a 429 or 503 marks
+that model busy for its `Retry-After` (5 minutes when the reply gives none, one hour at
+most). Meanwhile the panel leaves it out of its model list, and it comes back by itself once
+the time is up. When the model in use is busy, the panel marks it "(busy)" and says when it
+will be back, so the visitor can pick another one.
+
+```js
+import { callModel } from "connect-llm-provider";
+const r = await callModel(store.active(), { messages }, { providers });
+if (r.status === 429) { /* the panel now offers the other models */ }
+```
+
+OpenRouter's default model is `openrouter/free`, OpenRouter's router that picks one of the
+free models at random for each request, so one busy free model doesn't stop the visitor.
 
 ### Without the component
 
@@ -139,7 +162,7 @@ daily, weekly or monthly cap on its own consent screen; Otari, Poe, Hugging Face
 Pollinations document neither. The key's label already carries your site's name.
 
 `savedKeyFor(provider, { regionId })` tells you whether Connect would reuse a key, so your
-button can say "Use saved key". `keyOptionsFor(provider)` and `provider.keyOptions` say which
+button can say "Connect again". `keyOptionsFor(provider)` and `provider.keyOptions` say which
 limits a provider takes and what it suggests by default.
 
 ### The sign-in window

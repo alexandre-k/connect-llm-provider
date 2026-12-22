@@ -6,3 +6,4 @@ export { keyProvider, openai, anthropic, gemini, xai, deepseek, mistral, groq, t
 export { KEY_EXPIRATIONS, availability, checkAddress, checkSavedKey, connectWithKey, finishSignIn, hasPendingSignIn, keyLabelFor, keyOptionsFor, revokeKey, savedKeyFor, signInHost, startPopup, startRedirect, startSignIn, testConnection } from "./connect.js";
 export { specChecks } from "./spec.js";
 export { STRINGS, fill, messageFor } from "./strings.js";
+export { callModel, reportModelResult, markModelBusy, clearModelBusy, modelBusyUntil, nextModelReturn, retryAfterMs, onModelStatus, MODEL_STATUS_EVENT } from "./models.js";
