@@ -11,7 +11,7 @@
 
 import { STRINGS, fill, messageFor } from "./strings.js";
 import { sharedSheet, CSS } from "./styles.js";
-import { createStore, keyHint } from "./store.js";
+import { createStore, keyHint, LIMIT_RESETS } from "./store.js";
 import { defaultProviders, providerForKey } from "./providers.js";
 import { availability, finishSignIn, hasPendingSignIn, keyOptionsFor, revokeKey, savedKeyFor, signInHost, startSignIn, testConnection } from "./connect.js";
 
@@ -78,6 +78,7 @@ export class ConnectLlmProviderElement extends HTMLElement {
     this._test = null;
     this._models = {};
     this._limits = {};
+    this._resets = {};   // how often each key's limit starts over, as the provider said
     this._confirmClear = false;
     this._tested = "";
   }
@@ -256,7 +257,7 @@ export class ConnectLlmProviderElement extends HTMLElement {
     if (prov?.describeKey && !(p.id in this._limits)) {
       this._limits[p.id] = null;
       prov.describeKey({ key: p.key, router: p.router, fetch: globalThis.fetch.bind(globalThis) }).then((d) => {
-        if (d?.limit) { this._limits[p.id] = d.limit; this._render(); }
+        if (d?.limit) { this._limits[p.id] = d.limit; this._resets[p.id] = d.limitReset; this._render(); }
       }).catch(() => {});
     }
     this._render();
@@ -405,7 +406,19 @@ export class ConnectLlmProviderElement extends HTMLElement {
         h("span", { class: "sel" },
           this._expirySelect(expId, choices, expValue, (v) => { set("expiration", v || null); this._render(); }),
           icon("more"))) : null,
+      caps.limitReset && caps.limit ? h("label", { class: "field", for: `${this._id}-reset-${p.id}` }, this.t("keyLimitReset"),
+        h("span", { class: "sel" },
+          this._resetSelect(`${this._id}-reset-${p.id}`, caps.limitReset.choices || LIMIT_RESETS, "limitReset" in picked ? picked.limitReset || "" : current.limitReset || "", (v) => { set("limitReset", v || null); this._render(); }),
+          icon("more"))) : null,
       h("p", { class: "note", text: this.t("keyLimitsNote", { site: this._site(p) }) }));
+  }
+
+  _resetSelect(id, choices, value, onPick) {
+    const sel = h("select", { id, onchange: (e) => onPick(e.target.value) },
+      h("option", { value: "", text: this.t("reset.none") }),
+      choices.map((c) => h("option", { value: c, text: this.t(`reset.${c}`) })));
+    sel.value = value;
+    return sel;
   }
 
   _expirySelect(id, choices, value, onPick) {
@@ -432,11 +445,12 @@ export class ConnectLlmProviderElement extends HTMLElement {
   _details(p, prov) {
     const models = [...new Set([p.model, ...(this._models[p.id] || [])].filter(Boolean))];
     const limit = this._limits[p.id] || p.limit;
+    const reset = this._resets[p.id] || p.limitReset;
     const selId = `${this._id}-model`;
     const expires = p.expiresAt ? new Date(p.expiresAt) : null;
     return h("div", { class: "more" },
       limit || expires ? h("p", { class: "lim" },
-        limit ? [`${this.t("limit")} `, h("b", { text: limit })] : null,
+        limit ? [`${this.t("limit")} `, h("b", { text: limit }), reset ? ` ${this.t("limitResets", { period: this.t(`reset.${reset}`) })}` : null] : null,
         limit && expires ? " · " : null,
         expires ? this.t("expiresOn", { date: expires.toLocaleDateString() }) : null) : null,
       h("label", { class: "field", for: selId }, this.t("model"),

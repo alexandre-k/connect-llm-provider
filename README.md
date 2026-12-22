@@ -95,7 +95,7 @@ forgets it, and revokes it where the provider allows.
 | Provider | Spending limit | Expiry | Saved key checked with | Old key revoked |
 |---|---|---|---|---|
 | Otari | Suggested (`limit`, USD), visitor can change | Suggested (`expiration`), visitor can change | `GET /api/v1/models` (401 when expired or revoked) | Yes (`/oauth/apps/revoke`) |
-| OpenRouter | Suggested (`limit`, USD), visitor can change | Suggested (`expiration`), visitor can change | `GET /api/v1/key` (limit, remaining, expiry) | No: delete it on openrouter.ai |
+| OpenRouter | Suggested (`limit`, USD), visitor can change | Suggested (`expiration`), visitor can change | `GET /api/v1/key` (limit, remaining, expiry, reset period) | No: delete it on openrouter.ai |
 | Packetwraith Pay | Set in the wallet's own window | Set in the wallet | `GET /models` on its gateway | No |
 
 ### Without the component
@@ -116,6 +116,20 @@ button.onclick = async () => {               // must run from a click: it opens 
   else show(messageFor(r.code, { name: provider.name, site: "otari.ai" }));
 };
 ```
+
+### Limit reset period and tags
+
+When OpenRouter reports that a key's limit starts over daily, weekly or monthly, the
+connected tile shows it ("Limit: $10.00 (resets monthly)") and the saved setup keeps it as
+`limitReset`. A provider whose sign-in takes a reset period declares
+`keyOptions.limitReset` (see `pkceProvider()` below); the panel then shows "Limit starts
+over" next to the spending limit, and `authorize()` gets `limitReset`.
+
+None of the built-in sign-ins takes a reset period or tags from the site yet (checked
+December 2026): OpenRouter offers `limit_reset` and `tags` only when a key is made with a
+management key on a server, not in its visitor sign-in; NanoGPT lets the visitor pick a
+daily, weekly or monthly cap on its own consent screen; Otari, Poe, Hugging Face and
+Pollinations document neither. The key's label already carries your site's name.
 
 `savedKeyFor(provider, { regionId })` tells you whether Connect would reuse a key, so your
 button can say "Use saved key". `keyOptionsFor(provider)` and `provider.keyOptions` say which
@@ -238,12 +252,13 @@ pkceProvider({
   id: "acme", name: "Acme AI", by: "by Acme", fact: "Free tier included",
   router: "https://api.acme.ai/v1", model: "acme-small", keyPrefix: "acme_",
   // Optional: the panel then asks for these, and authorize() gets them when picked.
-  keyOptions: { limit: { default: "5" }, expiration: { default: "30-days" } },
-  authorize: ({ challenge, state, redirectUri, clientId, limit, expiration }) => {
+  keyOptions: { limit: { default: "5" }, expiration: { default: "30-days" }, limitReset: { default: "monthly" } },
+  authorize: ({ challenge, state, redirectUri, clientId, limit, expiration, limitReset }) => {
     const u = new URL("https://acme.ai/oauth/authorize");
     u.search = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, state,
       code_challenge: challenge, code_challenge_method: "S256", response_type: "code" });
     if (limit) u.searchParams.set("spend_limit", limit);
+    if (limitReset) u.searchParams.set("limit_reset", limitReset); // "daily" | "weekly" | "monthly"
     if (expiration) u.searchParams.set("expires_in", expiration);
     return u.toString();
   },

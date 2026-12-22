@@ -9,7 +9,7 @@ for (const k of ["window", "document", "HTMLElement", "customElements", "CustomE
 globalThis.isSecureContext = true;
 globalThis.self = globalThis.top = globalThis;
 
-const { defineConnectLlmProvider, otari, openrouter, packetwraithPay, pollinations, nanogpt, createStore } = await import("../src/index.js");
+const { defineConnectLlmProvider, otari, openrouter, packetwraithPay, pollinations, nanogpt, pkceProvider, createStore } = await import("../src/index.js");
 defineConnectLlmProvider();
 
 function mount(attrs = {}) {
@@ -239,6 +239,22 @@ describe("<connect-llm-provider>", () => {
     expect(labels.some((t) => t.startsWith("Spending limit (pollen)"))).toBe(true);
     expect(byId(el, "limit-pollinations").getAttribute("max")).toBe("10");
     expect(byId(el, "limit-nanogpt")).toBe(null);
+  });
+
+  test("a provider that takes a reset period shows it next to the limit; a connected key shows its period", async () => {
+    const acme = pkceProvider({ id: "acme", name: "Acme", router: "https://api.acme.example/v1", model: "m", keyOptions: { limit: { default: "5" }, limitReset: { default: "monthly" } }, authorize: () => "https://acme.example/auth", exchange: async () => "k" });
+    const el = mount();
+    el.providers = [openrouter(), acme];
+    expect(byId(el, "reset-acme").value).toBe("monthly");
+    expect([...byId(el, "reset-acme").options].map((o) => o.textContent)).toEqual(["Never", "daily", "weekly", "monthly"]);
+    expect(byId(el, "reset-openrouter")).toBe(null);
+    const store = createStore();
+    const p = store.upsert({ provider: "openrouter", key: "sk-or-v1-abcdef123456", router: "https://openrouter.ai/api/v1", model: "x", name: "OpenRouter" });
+    store.applyToTab(p);
+    globalThis.fetch = async (url) => new Response(JSON.stringify(String(url).endsWith("/key") ? { data: { limit: 10, limit_reset: "monthly" } } : { data: [{ id: "x" }] }), { status: 200 });
+    el.showResult({ status: "connected", providerId: "openrouter", profile: p });
+    await tick(20);
+    expect($(el, ".lim").textContent).toContain("$10.00 (resets monthly)");
   });
 
   test("strings can be translated", () => {

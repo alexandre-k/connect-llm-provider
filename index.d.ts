@@ -13,6 +13,8 @@ export interface Profile {
   limit?: string;
   /** When the key expires (ISO 8601), when the provider said. */
   expiresAt?: string;
+  /** How often the key's limit starts over, as the provider reported it. */
+  limitReset?: "daily" | "weekly" | "monthly";
   runner: boolean;
   updatedAt: string;
 }
@@ -47,15 +49,19 @@ export const KEY_EXPIRATIONS: KeyExpiration[];
 export interface KeyOptions {
   /** unit: what the limit is counted in ("USD" unless set, e.g. "pollen"); max: the most the sign-in takes. */
   limit?: { default?: string; unit?: string; max?: number };
+  /** How often the limit starts over. Sent only together with a limit. */
+  limitReset?: { default?: LimitReset; choices?: LimitReset[] };
   expiration?: { default?: string; choices?: string[] };
 }
-export interface KeyCheck { valid: boolean | null; limit?: string; remaining?: string; expiresAt?: string }
+export interface KeyCheck { valid: boolean | null; limit?: string; remaining?: string; expiresAt?: string; limitReset?: LimitReset }
+export type LimitReset = "daily" | "weekly" | "monthly";
+export const LIMIT_RESETS: LimitReset[];
 interface ProviderBase {
   id: string; name: string; by?: string; fact?: string; router: string; model: string;
   keyPrefix?: string; manageUrl?: string; site?: string; regions?: Region[]; lifetimeMs: number;
   keyOptions?: KeyOptions;
   routerForKey?(key: string): string;
-  describeKey?(ctx: { key: string; router: string; fetch: typeof fetch }): Promise<{ limit?: string } | null>;
+  describeKey?(ctx: { key: string; router: string; fetch: typeof fetch }): Promise<{ limit?: string; limitReset?: LimitReset } | null>;
   /** Whether a saved key still works. Without it, the key is tried on `router`/models. */
   checkKey?(ctx: { key: string; router: string; fetch: typeof fetch }): Promise<KeyCheck>;
   /** Revoke a key at the provider, where a key may revoke itself. */
@@ -63,9 +69,9 @@ interface ProviderBase {
 }
 export interface RedirectProvider extends ProviderBase {
   kind: "redirect";
-  authorize(ctx: { challenge: string; state: string; redirectUri: string; clientId: string; region?: Region; keyLabel: string; limit?: string; expiration?: string }): string;
+  authorize(ctx: { challenge: string; state: string; redirectUri: string; clientId: string; region?: Region; keyLabel: string; limit?: string; limitReset?: LimitReset; expiration?: string }): string;
   /** The key, or the key with when it expires and its limit, when the provider says. */
-  exchange(ctx: { code: string; verifier: string; redirectUri: string; clientId: string; region?: Region; fetch: typeof fetch }): Promise<string | { key: string; expiresAt?: string; limit?: string }>;
+  exchange(ctx: { code: string; verifier: string; redirectUri: string; clientId: string; region?: Region; fetch: typeof fetch }): Promise<string | { key: string; expiresAt?: string; limit?: string; limitReset?: LimitReset }>;
   /** The client ID the provider registered for this site; the site's origin when unset. */
   clientId?: string;
   /** The provider's sign-in address, shown as "Continue to …" when it has no regions. */
@@ -135,10 +141,10 @@ export function availability(provider: Provider): { ok: boolean; reason?: "insec
  */
 export function startSignIn(provider: Provider, opts?: {
   regionId?: string; siteName?: string; store?: Store; fetch?: typeof fetch; sameTab?: boolean;
-  reuse?: boolean; limit?: string | number | null; expiration?: KeyExpiration | null; revokeReplaced?: boolean;
+  reuse?: boolean; limit?: string | number | null; expiration?: KeyExpiration | null; limitReset?: LimitReset | null; revokeReplaced?: boolean;
 }): SignIn;
 /** The limit and expiry a provider's sign-in will be asked for, after checking them against what it takes. */
-export function keyOptionsFor(provider: Provider, asked?: { limit?: string | number | null; expiration?: string | null }): { limit?: string; expiration?: string };
+export function keyOptionsFor(provider: Provider, asked?: { limit?: string | number | null; expiration?: string | null; limitReset?: string | null }): { limit?: string; expiration?: string; limitReset?: LimitReset };
 /** The key this browser holds for a provider and account region, or null. */
 export function savedKeyFor(provider: Provider, opts?: { store?: Store; regionId?: string }): Profile | null;
 /** Whether a saved key still works: valid true, false (refused, expired, spent) or null (couldn't tell). */
