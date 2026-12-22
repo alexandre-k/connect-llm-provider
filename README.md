@@ -40,6 +40,16 @@ npm install connect-llm-provider
 
 ## Use
 
+The shortest version is two lines, with no settings: Otari and OpenRouter, and the panel
+finishes the sign-in by itself ([examples/minimal](examples/minimal/)).
+
+```html
+<connect-llm-provider></connect-llm-provider>
+<script type="module" src="https://cdn.jsdelivr.net/npm/connect-llm-provider@0.3/src/define.js"></script>
+```
+
+With your own providers and a page that reacts to the visitor's choice:
+
 ```html
 <connect-llm-provider site-name="My Site" reload></connect-llm-provider>
 
@@ -304,6 +314,10 @@ connect-llm-provider {
 }
 connect-llm-provider::part(connect-button) { text-transform: uppercase; letter-spacing: .04em; }
 ```
+
+[examples/css/](examples/css/) has the same panel themed three ways, each in its own
+colors: Tailwind CSS (green, from its `@theme` tokens), Bootstrap (orange, from `--bs-*`,
+inside a card with `bare`) and Bulma (lavender, from `--bulma-primary-*`).
 
 ### Frameworks
 
