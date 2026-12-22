@@ -161,6 +161,7 @@ export function otari(opts = {}) {
     name: "Otari",
     by: "by Mozilla.ai",
     site: "otari.ai",
+    icon: opts.icon === undefined ? "https://otari.ai/favicon.ico" : opts.icon,
     fact: "You set the spending limit and expiry",
     router: regions[0].router,
     model: opts.model || "alibaba/qwen3.8-flash",
@@ -234,6 +235,8 @@ export function openrouter(opts = {}) {
     name: "OpenRouter",
     by: "Hundreds of models",
     site: "openrouter.ai",
+    // OpenRouter offers its logos on openrouter.ai/brand.
+    icon: opts.icon === undefined ? "https://openrouter.ai/favicon.ico" : opts.icon,
     fact: "Starts on free models with a daily limit",
     router: "https://openrouter.ai/api/v1",
     // openrouter/free picks one of the free models that is up, at random, so one busy free
@@ -322,6 +325,7 @@ export function packetwraithPay(opts) {
     name: "Packetwraith Pay",
     by: "Prepaid credits wallet",
     site: new URL(wallet).host,
+    icon: opts.icon === undefined ? `${wallet}/favicon.ico` : opts.icon,
     fact: "Top up once, use across sites",
     origin: new URL(wallet).origin,
     router: opts.router || "https://llm.packetwraith.site/v1",

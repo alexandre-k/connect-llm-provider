@@ -74,6 +74,8 @@ interface ProviderBase {
   id: string; name: string; by?: string; fact?: string; router: string; model: string;
   keyPrefix?: string; manageUrl?: string; site?: string; regions?: Region[]; lifetimeMs: number;
   keyOptions?: KeyOptions;
+  /** The provider's website icon, shown on its card. The initials show when there is none, it can't load, or the element has no-icons. */
+  icon?: string | null;
   /** Defaults of earlier versions. A saved key with one of these moves to `model`. */
   retiredModels?: string[];
   routerForKey?(key: string): string;
@@ -112,7 +114,7 @@ export interface KeyProvider extends Omit<ProviderBase, "lifetimeMs"> {
   relayed: boolean;
 }
 export type Provider = RedirectProvider | PopupProvider | KeyProvider;
-type KeyProviderOpts = { model?: string; /** The site's own server that forwards to the provider. It sees the key. */ relay?: string };
+type KeyProviderOpts = { model?: string; icon?: string | null; /** The site's own server that forwards to the provider. It sees the key. */ relay?: string };
 export function keyProvider(cfg: Partial<KeyProvider> & Pick<KeyProvider, "id" | "name" | "router" | "model" | "keyUrl"> & { relay?: string }): KeyProvider;
 export function openai(opts?: KeyProviderOpts): KeyProvider;
 export function anthropic(opts?: KeyProviderOpts): KeyProvider;
@@ -151,21 +153,21 @@ export function connectWithKey(provider: KeyProvider, key: string, opts?: { stor
 export function pkceProvider(cfg: Partial<RedirectProvider> & Pick<RedirectProvider, "id" | "name" | "router" | "model" | "authorize" | "exchange">): RedirectProvider;
 export function popupProvider(cfg: Partial<PopupProvider> & Pick<PopupProvider, "id" | "name" | "router" | "model" | "origin" | "url" | "accept">): PopupProvider;
 /** limit/expiration: what to suggest when the site or visitor picks none ("5" and "30-days" unless set; null for none). */
-export function otari(opts?: { model?: string; limit?: string | null; expiration?: KeyExpiration | null; us?: Partial<Region>; eu?: Partial<Region> }): RedirectProvider;
+export function otari(opts?: { model?: string; icon?: string | null; limit?: string | null; expiration?: KeyExpiration | null; us?: Partial<Region>; eu?: Partial<Region> }): RedirectProvider;
 /** limit/expiration: what to suggest when the site or visitor picks none (none unless set). */
-export function openrouter(opts?: { model?: string; limit?: string | null; expiration?: KeyExpiration | null }): RedirectProvider;
-export function packetwraithPay(opts: { app: string; wallet?: string; router?: string; model?: string; services?: string[] }): PopupProvider;
+export function openrouter(opts?: { model?: string; icon?: string | null; limit?: string | null; expiration?: KeyExpiration | null }): RedirectProvider;
+export function packetwraithPay(opts: { app: string; icon?: string | null; wallet?: string; router?: string; model?: string; services?: string[] }): PopupProvider;
 export function defaultProviders(): Provider[];
 
 // Optional providers (none is in defaultProviders()). See docs/guide.md, "More providers".
 /** NanoGPT: no registration. The visitor sets a daily, weekly or monthly cap on NanoGPT's consent screen. */
-export function nanogpt(opts?: { model?: string; scope?: string }): RedirectProvider;
+export function nanogpt(opts?: { model?: string; icon?: string | null; scope?: string }): RedirectProvider;
 /** Poe: register a client at poe.com/api/clients and pass its ID. */
-export function poe(opts: { clientId: string; model?: string }): RedirectProvider;
+export function poe(opts: { clientId: string; icon?: string | null; model?: string }): RedirectProvider;
 /** Hugging Face Inference Providers: register a public OAuth app (or a Client ID Metadata Document URL) and pass its client ID. */
-export function huggingface(opts: { clientId: string; model?: string; scope?: string }): RedirectProvider;
+export function huggingface(opts: { clientId: string; icon?: string | null; model?: string; scope?: string }): RedirectProvider;
 /** Pollinations: optional App Key (pk_…) as client ID. limit is in pollen (at most 10); expiration from 1 day to 1 year. */
-export function pollinations(opts?: { clientId?: string; model?: string; models?: string; limit?: string | null; expiration?: KeyExpiration | null }): RedirectProvider;
+export function pollinations(opts?: { clientId?: string; icon?: string | null; model?: string; models?: string; limit?: string | null; expiration?: KeyExpiration | null }): RedirectProvider;
 /** The optional providers that need no registration: NanoGPT and Pollinations. */
 export function moreProviders(): RedirectProvider[];
 export function providerForKey(providers: Provider[], key: string): Provider | null;

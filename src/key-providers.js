@@ -44,7 +44,7 @@ export function keyProvider(cfg) {
   };
 }
 
-const opt = (opts) => ({ ...(opts.model ? { model: opts.model } : {}), ...(opts.relay ? { relay: opts.relay } : {}) });
+const opt = (opts) => ({ ...(opts.model ? { model: opts.model } : {}), ...(opts.relay ? { relay: opts.relay } : {}), ...(opts.icon !== undefined ? { icon: opts.icon } : {}) });
 
 /** OpenAI. Its chat completions API answers web pages. */
 export function openai(opts = {}) {
@@ -83,6 +83,8 @@ export function xai(opts = {}) {
   return keyProvider({
     id: "xai", name: "xAI", by: "Grok models", fact: "Paste a key from the xAI console",
     router: "https://api.x.ai/v1", model: "grok-3-mini", keyPrefix: "xai-",
+    // xAI's brand rules allow its marks to refer to its services, unaltered.
+    icon: "https://x.ai/favicon.ico",
     keyUrl: "https://console.x.ai", browser: true, ...opt(opts),
   });
 }
@@ -92,6 +94,7 @@ export function deepseek(opts = {}) {
   return keyProvider({
     id: "deepseek", name: "DeepSeek", by: "platform.deepseek.com", fact: "Paste a key from the DeepSeek platform",
     router: "https://api.deepseek.com/v1", model: "deepseek-chat",
+    icon: "https://www.deepseek.com/favicon.ico",
     keyUrl: "https://platform.deepseek.com/api_keys", browser: null, ...opt(opts),
   });
 }
@@ -101,6 +104,7 @@ export function fireworks(opts = {}) {
   return keyProvider({
     id: "fireworks", name: "Fireworks AI", by: "Open models", fact: "Paste a key from your Fireworks account",
     router: "https://api.fireworks.ai/inference/v1", model: "accounts/fireworks/models/llama-v3p1-8b-instruct", keyPrefix: "fw_",
+    icon: "https://fireworks.ai/favicon.ico",
     keyUrl: "https://fireworks.ai/account/api-keys", browser: null, ...opt(opts),
   });
 }
@@ -110,6 +114,7 @@ export function cerebras(opts = {}) {
   return keyProvider({
     id: "cerebras", name: "Cerebras", by: "Fast inference", fact: "Paste a key from Cerebras Cloud",
     router: "https://api.cerebras.ai/v1", model: "llama3.1-8b", keyPrefix: "csk-",
+    icon: "https://www.cerebras.ai/favicon.ico",
     keyUrl: "https://cloud.cerebras.ai", browser: null, ...opt(opts),
   });
 }

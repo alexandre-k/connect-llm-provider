@@ -57,6 +57,26 @@ the name to find all of it, for example `git grep "Spec: RFC 7636"`.
 | [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) | 600,000 PBKDF2-HMAC-SHA256 iterations by default. | |
 | [Fetch standard, CORS](https://fetch.spec.whatwg.org/#http-cors-protocol) | Every request goes from the visitor's browser straight to the provider, with `credentials: "omit"`. A provider has to allow cross-origin requests for that to work. | Proxies. A site that runs its own relay passes it as `relay`, and that relay sees the key. |
 
+## Provider icons
+
+Each card shows the provider's own website icon, loaded from the provider's site when the
+panel draws it (the package ships no logo files). The request sends no referrer, but it does
+tell that site the visitor's address, and a strict Content Security Policy needs the icon
+hosts in `img-src`. The `no-icons` attribute shows initials instead, and so does any icon
+that can't load. Checked in December 2026:
+
+| Provider | Icon by default | Why |
+|---|---|---|
+| OpenRouter | Yes | Its [brand page](https://openrouter.ai/brand) offers its logos for download, asking only that they aren't stretched, recolored or remixed. |
+| Hugging Face | Yes | Its [brand page](https://huggingface.co/brand) offers its logos "to use in your projects". |
+| xAI | Yes | Its [brand guidelines](https://x.ai/legal/brand-guidelines) allow its marks "only to accurately refer to us or our services", unaltered. |
+| Otari, NanoGPT, Pollinations, Poe, DeepSeek, Fireworks AI, Cerebras, Packetwraith Pay | Yes | No public rules on logo use were found. The card uses the icon only to name the provider whose sign-in or key it is, the same use that OpenRouter, Hugging Face and xAI allow. Pass `icon: null` to show the initials. |
+| OpenAI | No | Its [brand guidelines](https://openai.com/brand/) say "Don't use the logo without permission or outside OpenAI's terms." |
+| Anthropic | No | Its logo terms cover the Sign in with Claude and linked billing buttons ([branding samples](https://platform.claude.com/docs/en/manage-claude/oauth-apps/branding-samples)), not an API key pasted into another site. |
+| Google Gemini | No | Google's [guidance for API developers](https://partnermarketinghub.withgoogle.com/brands/google/use-cases/product-co-branding/) asks for plain text, and its logos need a partnership. |
+
+A site with permission can pass its own, for example `openai({ icon: "/logos/openai.svg" })`.
+
 ## Providers that sign in with OAuth
 
 These make a key just for the site. "Suggests" means the site can propose a value that the
