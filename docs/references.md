@@ -23,6 +23,7 @@ detail that isn't covered by the tests.
 | [CSS `light-dark()`](https://www.w3.org/TR/css-color-5/#light-dark) | Light and dark colors that follow `color-scheme`, set by the `theme` attribute. | |
 | [Secure contexts](https://w3c.github.io/webappsec-secure-contexts/) | OAuth sign-ins are offered only on https or localhost, because PKCE needs `crypto.subtle`. | |
 | [HTML messaging](https://html.spec.whatwg.org/multipage/web-messaging.html) (`postMessage`, `BroadcastChannel`) | The sign-in window hands its code back to the tab that opened it, checked against the page's own origin. Packetwraith Pay's wallet window posts the key the same way. | Cross-origin messages from any other origin. |
+| [RFC 9110, HTTP semantics](https://www.rfc-editor.org/rfc/rfc9110#name-retry-after) | A 429 or 503 marks a model busy for its `Retry-After`, given in seconds or as a date. | |
 | [Fetch standard, CORS](https://fetch.spec.whatwg.org/#http-cors-protocol) | Every request goes from the visitor's browser straight to the provider, with `credentials: "omit"`. A provider has to allow cross-origin requests for that to work. | Proxies. A site that runs its own relay passes it as `relay`, and that relay sees the key. |
 
 ## Providers that sign in with OAuth
@@ -33,7 +34,7 @@ visitor can still change on the provider's screen.
 | Provider | Sign-in docs | Registration | Suggests a limit | Suggests an expiry | Reset period | Revokes a key | Key check |
 |---|---|---|---|---|---|---|---|
 | Otari (Mozilla.ai) | [Using Otari](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/providers/otari.md) | None: the client ID is the site's origin | Yes, USD | Yes | No | Yes (RFC 7009) | Model list |
-| OpenRouter | [OAuth PKCE](https://openrouter.ai/docs/guides/overview/auth/oauth) | None | Sent, but not listed in the docs (see below) | Sent, but not listed in the docs | Read only, from `GET /api/v1/key` | No: delete it at openrouter.ai | `GET /api/v1/key` (limit, remaining, expiry) |
+| OpenRouter | [OAuth PKCE](https://openrouter.ai/docs/guides/overview/auth/oauth); default model [`openrouter/free`](https://openrouter.ai/docs/guides/routing/routers/free-router) | None | Sent, but not listed in the docs (see below) | Sent, but not listed in the docs | Read only, from `GET /api/v1/key` | No: delete it at openrouter.ai | `GET /api/v1/key` (limit, remaining, expiry) |
 | NanoGPT | [OAuth PKCE](https://docs.nano-gpt.com/api-reference/miscellaneous/oauth-pkce) | None | No: the visitor sets a daily, weekly or monthly cap on NanoGPT's screen | No | Set by the visitor there | Yes | Model list |
 | Pollinations | [Bring Your Own Pollen](https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_POLLEN.md) | Optional App Key | Yes, in pollen, at most 10 | Yes, in days | No | No: in the visitor's dashboard | `userinfo` |
 | Poe | [Sign in with Poe](https://creator.poe.com/docs/external-applications/sign-in-with-poe) | Client ID and exact redirect URIs | No | No: the visitor picks it on Poe's screen; Poe says when it ends | No | No: at poe.com/api/keys | Model list |

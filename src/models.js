@@ -1,0 +1,114 @@
+// models.js - which models can't be used right now, and calling a model.
+//
+// A model can be listed by the provider and still refuse requests for a while: OpenRouter's
+// free models, for one, answer 429 when the upstream provider's shared pool is full. When a
+// call to a model answers 429 or 503, the model is marked busy until its Retry-After (or a
+// few minutes), so the panel leaves it out of its model list and switches back to it once
+// the time is up. Kept in localStorage for this site, shared by every tab.
+
+import { headersFor } from "./key-providers.js";
+
+const ITEM = "connect-llm-provider:busy-models";
+const DEFAULT_WAIT_MS = 5 * 60 * 1000;
+const MAX_WAIT_MS = 60 * 60 * 1000;
+export const MODEL_STATUS_EVENT = "llm-model-status";
+
+const keyOf = (router, model) => `${String(router || "").replace(/\/+$/, "")}|${model}`;
+
+function read() {
+  try {
+    const raw = JSON.parse(globalThis.localStorage?.getItem(ITEM) || "{}");
+    const now = Date.now();
+    return Object.fromEntries(Object.entries(raw && typeof raw === "object" ? raw : {}).filter(([, v]) => typeof v?.until === "number" && v.until > now));
+  } catch {
+    return {};
+  }
+}
+const listeners = new Set();
+/** Run `fn` whenever a model is marked busy or usable in this tab. Returns an unsubscribe. */
+export function onModelStatus(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+function write(map) {
+  try { globalThis.localStorage?.setItem(ITEM, JSON.stringify(map)); } catch {}
+  for (const fn of listeners) { try { fn(); } catch {} }
+  try { globalThis.dispatchEvent?.(new CustomEvent(MODEL_STATUS_EVENT)); } catch {}
+}
+
+/**
+ * Mark a model busy at a router until `retryAfterMs` from now (5 minutes when not given,
+ * one hour at most).
+ */
+export function markModelBusy(router, model, { retryAfterMs, status } = {}) {
+  if (!router || !model) return;
+  const wait = Math.min(Math.max(Number(retryAfterMs) || DEFAULT_WAIT_MS, 1000), MAX_WAIT_MS);
+  const map = read();
+  map[keyOf(router, model)] = { until: Date.now() + wait, ...(status ? { status } : {}) };
+  write(map);
+}
+
+/** Mark a model usable again, e.g. after a call to it worked. */
+export function clearModelBusy(router, model) {
+  const map = read();
+  if (!(keyOf(router, model) in map)) return;
+  delete map[keyOf(router, model)];
+  write(map);
+}
+
+/** When a model at a router is busy until (ms since epoch), or 0 when it's usable. */
+export function modelBusyUntil(router, model) {
+  return read()[keyOf(router, model)]?.until || 0;
+}
+
+/** The soonest time a busy model comes back, or 0 when none is busy. */
+export function nextModelReturn() {
+  const times = Object.values(read()).map((v) => v.until);
+  return times.length ? Math.min(...times) : 0;
+}
+
+/** How long a reply asks to wait (Retry-After in seconds or as a date), in ms, or undefined. */
+export function retryAfterMs(response) {
+  const v = response?.headers?.get?.("retry-after");
+  if (!v) return undefined;
+  const s = Number(v);
+  if (Number.isFinite(s)) return s * 1000;
+  const t = Date.parse(v);
+  return Number.isNaN(t) ? undefined : Math.max(t - Date.now(), 0);
+}
+
+/**
+ * Note what a call to a model came to. 429 (rate-limited) and 503 (unavailable) mark the
+ * model busy; a success marks it usable again. Call it after your own fetch, or use
+ * callModel(), which does it for you.
+ * @returns {boolean} true when the model was marked busy
+ */
+export function reportModelResult(setup, response) {
+  if (!setup?.router || !setup?.model || !response) return false;
+  if (response.status === 429 || response.status === 503) {
+    markModelBusy(setup.router, setup.model, { retryAfterMs: retryAfterMs(response), status: response.status });
+    return true;
+  }
+  if (response.ok) clearModelBusy(setup.router, setup.model);
+  return false;
+}
+
+/**
+ * POST {router}/chat/completions with the setup's key, model and headers, and note whether
+ * the model is busy. Returns the fetch Response; read it as you would your own.
+ * @param {{key?: string, router: string, model: string}} setup  e.g. store.active()
+ * @param {object} body  the chat completions body, without `model` (the setup's is used)
+ * @param {{providers?: any[], fetch?: typeof fetch, signal?: AbortSignal}} [opts]
+ *   providers: the panel's list, so a provider's own headers (Anthropic's) are sent
+ */
+export async function callModel(setup, body, { providers = [], fetch: fetchFn = globalThis.fetch?.bind(globalThis), signal } = {}) {
+  const r = await fetchFn(`${setup.router.replace(/\/+$/, "")}/chat/completions`, {
+    method: "POST",
+    headers: headersFor(setup, providers),
+    body: JSON.stringify({ ...body, model: setup.model }),
+    credentials: "omit",
+    ...(signal ? { signal } : {}),
+  });
+  reportModelResult(setup, r);
+  return r;
+}

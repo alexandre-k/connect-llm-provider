@@ -227,9 +227,11 @@ export function openrouter(opts = {}) {
     name: "OpenRouter",
     by: "Hundreds of models",
     site: "openrouter.ai",
-    fact: "Starts on a free model with a daily limit",
+    fact: "Starts on free models with a daily limit",
     router: "https://openrouter.ai/api/v1",
-    model: opts.model || "google/gemma-4-31b-it:free",
+    // openrouter/free picks one of the free models that is up, at random, so one busy free
+    // model doesn't stop the visitor (openrouter.ai/docs/guides/routing/routers/free-router).
+    model: opts.model || "openrouter/free",
     keyPrefix: "sk-or-",
     manageUrl: "https://openrouter.ai/settings/keys",
     lifetimeMs: 10 * 60 * 1000,
