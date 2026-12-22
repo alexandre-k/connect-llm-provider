@@ -31,7 +31,7 @@ the name to find all of it, for example `git grep "Spec: RFC 7636"`.
 | `Spec: Web Crypto`, `Spec: RFC 8018`, `Spec: NIST SP 800-38D`, `Spec: OWASP Password Storage` | Encrypted saved keys |
 | `Spec: Fetch CORS` | Requests straight from the browser |
 | `Spec: Otari provider guide`, `Spec: OpenRouter OAuth PKCE`, `Spec: OpenRouter key API`, `Spec: OpenRouter models API`, `Spec: NanoGPT OAuth PKCE`, `Spec: NanoGPT models API`, `Spec: Sign in with Poe`, `Spec: Hugging Face OAuth`, `Spec: Pollinations BYOP`, `Spec: Anthropic browser access` | Each provider's own docs, linked in the tables below |
-| `Spec: npm trusted publishing`, `Spec: npm staged publishing` | The publish workflow |
+| `Spec: npm trusted publishing` | The publish workflow |
 
 ## Standards and specifications
 
@@ -147,5 +147,4 @@ Gateway, Chutes, Kilo), with a link to each one's docs.
 
 ## npm publishing
 
-The workflows follow npm's [trusted publishing](https://docs.npmjs.com/trusted-publishers)
-and [staged publishing](https://docs.npmjs.com/staged-publishing) docs.
+The workflows follow npm's [trusted publishing](https://docs.npmjs.com/trusted-publishers) docs.
