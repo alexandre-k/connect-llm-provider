@@ -9,7 +9,7 @@ for (const k of ["window", "document", "HTMLElement", "customElements", "CustomE
 globalThis.isSecureContext = true;
 globalThis.self = globalThis.top = globalThis;
 
-const { defineConnectLlmProvider, otari, openrouter, packetwraithPay, pollinations, nanogpt, pkceProvider, createStore, openai, groq, markModelBusy, clearModelBusy } = await import("../src/index.js");
+const { defineConnectLlmProvider, otari, openrouter, packetwraithPay, pollinations, nanogpt, pkceProvider, createStore, openai, keyProvider, markModelBusy, clearModelBusy } = await import("../src/index.js");
 defineConnectLlmProvider();
 
 function mount(attrs = {}) {
@@ -267,7 +267,7 @@ describe("<connect-llm-provider>", () => {
 
   test("a paste-a-key provider: field, check, save, connected; a relay-only one is off with a reason", async () => {
     const el = mount();
-    el.providers = [openai(), groq()];
+    el.providers = [openai(), keyProvider({ id: "groq", name: "Groq", router: "https://api.groq.com/openai/v1", model: "m", keyUrl: "https://console.groq.com/keys", browser: false })];
     expect($(el, ".sub").textContent).toContain("paste");
     expect(byId(el, "go-groq").disabled).toBe(true);
     expect($(el, '[data-provider="groq"] .why').textContent).toContain("doesn't accept requests from web pages");

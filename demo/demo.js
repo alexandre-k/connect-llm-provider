@@ -1,9 +1,8 @@
 // The demo page's script: every provider, exactly as a site runs it, then a message sent
 // with the key it saved. Otari, OpenRouter, NanoGPT and Pollinations sign in with no
 // registration. Poe, Hugging Face and Packetwraith Pay only sign in for a registered site,
-// so they show once their ID is saved in the form on this page. The ten paste-a-key
-// providers (OpenAI, Anthropic, Gemini…) take a key the visitor makes on their site; the
-// three that refuse web pages show as unavailable, since this demo has no relay.
+// so they show once their ID is saved in the form on this page. The seven paste-a-key
+// providers (OpenAI, Anthropic, Gemini…) take a key the visitor makes on their site.
 import {
   defineConnectLlmProvider, finishSignIn, createStore, keyHint,
   otari, openrouter, nanogpt, pollinations, poe, huggingface, packetwraithPay,

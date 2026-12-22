@@ -11,8 +11,8 @@ they picked.
 - **Built-in providers**: Otari by Mozilla.ai (US and EU accounts), OpenRouter, and the
   Packetwraith Pay credits wallet. **Optional**, off unless you add them: NanoGPT, Poe,
   Hugging Face Inference Providers and Pollinations (see [More providers](#more-providers-optional)),
-  and ten providers that take a pasted key: OpenAI, Anthropic, Google Gemini, xAI, DeepSeek,
-  Mistral, Groq, Together AI, Fireworks AI and Cerebras (see [Providers that take a pasted key](#providers-that-take-a-pasted-key)).
+  and seven providers that take a pasted key: OpenAI, Anthropic, Google Gemini, xAI, DeepSeek,
+  Fireworks AI and Cerebras (see [Providers that take a pasted key](#providers-that-take-a-pasted-key)).
   Add your own in a few lines with `pkceProvider()` (OAuth 2.0 + PKCE) or `popupProvider()`
   (popup + postMessage).
 - **Errors handled for you**: every way a sign-in can stop (denied, cancelled, pop-up
@@ -243,8 +243,7 @@ key.
   A provider may accept only one of them (OpenRouter documents `http://localhost` callbacks
   on any port); if a sign-in is refused, try the other.
 - **OpenAI, Anthropic, Gemini, xAI, DeepSeek, Fireworks AI and Cerebras** take a key you
-  paste; "Check and save key" checks it with the provider first. Mistral, Groq and Together
-  AI show as unavailable, since the demo has no relay.
+  paste; "Check and save key" checks it with the provider first.
 - Light and Dark above the panel switch its `theme` attribute.
 - Stay on the address you started with: keys and saved IDs are kept in `localStorage` for
   that exact origin, so `localhost` and `127.0.0.1` don't share them.
@@ -450,10 +449,10 @@ provider (`GET /models`) before it saves it, so a mistyped key, a revoked one or
 that refuses this page is never saved. None of them is on by default.
 
 ```js
-import { openai, anthropic, gemini, xai, groq, keyProviders } from "connect-llm-provider/key-providers";
+import { openai, anthropic, gemini, xai, keyProviders } from "connect-llm-provider/key-providers";
 
 panel.providers = [otari(), openrouter(), openai(), anthropic(), gemini(), xai()];
-// keyProviders() gives all ten. groq({ relay: "https://example.org/api/groq" }) uses your relay.
+// keyProviders() gives all seven.
 ```
 
 | Provider | From a web page | Default model |
@@ -465,16 +464,13 @@ panel.providers = [otari(), openrouter(), openai(), anthropic(), gemini(), xai()
 | DeepSeek | Not documented | `deepseek-chat` |
 | Fireworks AI | Not documented | `accounts/fireworks/models/llama-v3p1-8b-instruct` |
 | Cerebras | Not documented | `llama3.1-8b` |
-| Mistral | No: needs `relay` | `mistral-small-latest` |
-| Groq | No: needs `relay` | `llama-3.1-8b-instant` |
-| Together AI | No: needs `relay` | `meta-llama/Llama-3.3-70B-Instruct-Turbo` |
 
-Mistral, Groq and Together AI refuse requests from web pages, so their tiles show as
-unavailable unless you pass `relay`: your own server route that forwards requests to the
-provider. A relay sees the visitor's key, so tell your visitors. None of the "from a web
-page" answers was tested from this repository; [docs/references.md](docs/references.md) links
-each source. Pick each default model yourself: the connection test lists what the key can
-use, and the visitor can switch.
+Mistral, Groq and Together AI are left out: their APIs refuse requests from web pages, so a
+key for them can't be used from the browser. None of the "from a web page" answers above was
+tested from this repository; [docs/references.md](docs/references.md) links each source. If
+one of them refuses your page, the panel says it couldn't reach the provider and saves
+nothing. Pick each default model yourself: the connection test lists what the key can use,
+and the visitor can switch.
 
 A pasted key is an account key with whatever limits the visitor set on it at the provider.
 Prefer the OAuth providers when they fit: they make a key just for your site, often with a
@@ -490,8 +486,9 @@ browser-only site, as above. None offers one yet.
 | OpenAI | Sign in with ChatGPT is identity only, for selected partners; using a ChatGPT plan for model calls is limited to open-source and locally hosted apps, through a loopback callback. API keys otherwise. | [developers.openai.com/siwc](https://developers.openai.com/siwc/quickstart), [plan usage](https://developers.openai.com/siwc/token-sharing-open-source) |
 | Anthropic | Sign in with Claude (beta) is identity; billing a customer's Claude organization needs a back end with client authentication, a pushed authorization request and an organization admin's approval. | [Sign in with Claude flow](https://platform.claude.com/docs/en/manage-claude/oauth-apps/sign-in-with-claude-flow), [endpoints and parameters](https://platform.claude.com/docs/en/manage-claude/oauth-apps/endpoints-and-parameters) |
 | Google Gemini | OAuth needs your own Google Cloud project, consent screen and scope verification; no spending limit for the visitor. | [Gemini API OAuth quickstart](https://ai.google.dev/gemini-api/docs/oauth) |
-| Mistral | API keys only. | [Mistral API keys](https://docs.mistral.ai/admin/security-access/api-keys) |
-| Groq | API keys only. | [Groq quickstart](https://console.groq.com/docs/quickstart) |
+| Mistral | API keys only, and its API refuses requests from web pages. | [Mistral API keys](https://docs.mistral.ai/admin/security-access/api-keys) |
+| Groq | API keys only, and its API refuses requests from web pages. | [Groq quickstart](https://console.groq.com/docs/quickstart) |
+| Together AI | API keys only, and its API refuses requests from web pages. | [Together AI docs](https://docs.together.ai/), [CORS write-up](https://apistatuscheck.com/blog/together-ai-api-cors-error) |
 | DeepSeek | API keys only. | [DeepSeek API docs](https://api-docs.deepseek.com/) |
 | xAI | API keys and management keys only. | [xAI management API auth](https://docs.grok.com/developers/rest-api-reference/management/auth.md) |
 | Vercel AI Gateway | API keys and OIDC tokens of your own Vercel deployments. | [AI Gateway authentication](https://vercel.com/docs/ai-gateway/authentication-and-byok/authentication) |
