@@ -162,29 +162,32 @@ const t = await testConnection(s.router, s.key); // { ok, status, ms, models, re
 
 The package's own tests run with `bun test` (happy-dom), with no network.
 
-### Try the OpenRouter sign-in in your browser
+### Try it in your browser
 
-`test/browser/openrouter.html` runs the real OpenRouter sign-in against the package's own
-source, with no build step. From the repository folder:
+The demo signs in with OpenRouter for real, against the package's own source, with no
+build step. From the repository folder:
 
 ```sh
 python3 -m http.server 8000
 ```
 
-Then open **http://localhost:8000/test/browser/openrouter.html** and select Connect on
-OpenRouter. That same address is the callback: OpenRouter sends the sign-in window back to
-it with the code (OpenRouter takes `http://localhost` callbacks on any port, so another
-port works too if you change both). Use `localhost`, not `127.0.0.1` or a LAN address, so
-the page stays a secure context and the saved key stays with the same origin. The page
-suggests a $1 limit and a 1-day expiry for the test key; "Send a test message" calls
-`/chat/completions` with it, and "Check the saved key" asks OpenRouter whether it still
-works. The key stays in that browser's `localStorage` for `http://localhost:8000`; Remove
-forgets it, and you delete it at openrouter.ai/settings/keys.
+Then open **http://localhost:8000/demo/** and select Connect. A small window opens on
+openrouter.ai; approve the key there, and the window comes back to the demo with it and
+closes. "Try the key" then sends a message to OpenRouter with that key. The demo suggests a
+$1 limit and a 1-day expiry for the key, which you can change on OpenRouter's screen.
 
-The full panel, as a site would show it, is at **http://localhost:8000/demo/** with the
-same server. Its sign-ins are real too (OpenRouter and Otari). Add `?simulate`
-(http://localhost:8000/demo/?simulate) to try the panel with a simulated provider and fake
-keys, with nothing sent anywhere.
+- The callback is the page itself, so it always matches the address you opened:
+  `http://localhost:8000/demo/` or `http://127.0.0.1:8000/demo/`. Both are secure contexts.
+  OpenRouter documents `http://localhost` callbacks on any port; if it refuses
+  `127.0.0.1`, use `localhost`.
+- Stay on the address you started with: the key is saved in `localStorage` for that exact
+  origin, so `localhost` and `127.0.0.1` don't share keys.
+- Remove (in the panel's saved list) forgets the key in this browser. The key itself is a
+  real OpenRouter key: delete it at openrouter.ai/settings/keys.
+
+`test/browser/openrouter.html` (same server, http://localhost:8000/test/browser/openrouter.html)
+runs the same sign-in with a log of each event, a saved-key check and the spec checks, for
+debugging.
 
 ### Attributes
 
