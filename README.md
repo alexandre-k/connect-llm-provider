@@ -149,20 +149,24 @@ Without the element, the same is on the store: `store.encryption()` (`"off"`, `"
 
 A provider can list a model and still refuse it for a while. OpenRouter's free models, for
 one, answer 429 when the upstream provider's shared pool is full. Call the model with
-`callModel()`, or pass your own response to `reportModelResult()`, and a 429 or 503 marks
+`callModel()`, or pass your own response to `reportModelResult()`, and a 429, 500, 502, 503 or 504 marks
 that model busy for its `Retry-After` (5 minutes when the reply gives none, one hour at
 most). Meanwhile the panel leaves it out of its model list, and it comes back by itself once
 the time is up. When the model in use is busy, the panel marks it "(busy)" and says when it
 will be back, so the visitor can pick another one.
 
 The panel also checks the model itself, with one request of a single token, when a key
-connects, when the visitor changes the model and when they press Test connection. If the
-model answers 429, 503, 402 or 404, the panel marks it busy and moves to the provider's
+connects, when the visitor changes the model and when they press Test connection (with `simple`, which has no such button, once per tab). If the
+model answers 429, 500, 502, 503, 504, 402 or 404, the panel marks it busy and moves to the provider's
 default model, or else to another listed model (free ones first), and says which it chose.
 This works with the minimal setup too: nothing else is needed. 402 and 404 keep a model out
 of the list for an hour. A key saved with a default model the provider has since retired
 (`retiredModels`, such as OpenRouter's old `google/gemma-4-31b-it:free`) moves to the
 current default.
+
+The model list leaves out models that can't chat, such as picture, sound and embedding models
+(by the provider's `output_modalities` where it gives them, else by well-known names). A key
+saved with such a model moves to the provider's default. `isChatModel()` is exported too.
 
 ```js
 import { callModel } from "connect-llm-provider";
@@ -298,7 +302,7 @@ debugging.
 | `theme` | `light`, `dark` or `auto`. By default it follows the page's `color-scheme`. |
 | `hide-header`, `hide-saved`, `hide-footer` | Leave out the title and status, the saved list, or the privacy line. |
 | `bare` | Drop the panel's own border, padding and shadow, to sit inside a card of your own. |
-| `simple` | The fewest words: a saved key is used again behind a plain Connect, and the notes about saved keys, Replace key and the Disconnect note are left out. |
+| `simple` | The fewest words: a saved key is used again behind a plain Connect. The notes about saved keys, Replace key, the Disconnect note, the providers' own notes, the key's expiry date, the Test connection button and the "Connection is working." line are left out. The panel checks the model once per tab instead, and says so only when it had to switch models or something failed. |
 | `encryption` | Offer the visitor to encrypt their saved keys with a passphrase. See [Encrypted saved keys](#encrypted-saved-keys). |
 | `no-auto-finish` | Don't finish a pending sign-in in `connectedCallback` (you call `finishSignIn` yourself). |
 

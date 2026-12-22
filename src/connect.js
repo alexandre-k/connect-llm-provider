@@ -311,7 +311,7 @@ function reuseSaved(provider, saved, { store, fetch: fetchFn }) {
     if (check.expiresAt) details.expiresAt = check.expiresAt;
     if (check.limitReset) details.limitReset = check.limitReset;
     // A key saved with a default model the provider has since retired gets the current one.
-    const model = provider.retiredModels?.includes(saved.model) && provider.model ? provider.model : saved.model;
+    const model = (provider.retiredModels?.includes(saved.model) || !isChatModel(saved.model)) && provider.model ? provider.model : saved.model;
     const profile = store.upsert({ ...saved, ...details, model }, { select: true });
     if (profile) store.applyToTab(profile);
     resolveDone(profile ? { ...base, status: "connected", reused: true, profile } : { ...base, status: "failed", code: "save_failed" });
@@ -694,6 +694,20 @@ export function checkAddress(value, { key = "" } = {}) {
  * @param {{fetch?: typeof fetch, timeoutMs?: number}} [opts]
  * @returns {Promise<{ok: boolean, status?: number, ms?: number, models: string[], reason?: "refused"|"unreachable"|"http"}>}
  */
+// Models that make pictures, sound or embeddings can't answer a chat, so the list leaves
+// them out: by what the provider says the model outputs, and else by well-known names.
+const NOT_CHAT = /(^|[/:_-])(image|images|banana|dall-?e|gpt-image|flux|imagen|sora|veo|tts|whisper|transcribe|embed|embedding|embeddings|moderation|stable-diffusion|sdxl|seedream|recraft|ideogram|kling|lyria|music)([/:._-]|\d|$)/i;
+export function isChatModel(m) {
+  if (typeof m === "string") return !NOT_CHAT.test(m);
+  const id = m?.id || m?.name || "";
+  const out = m?.architecture?.output_modalities || m?.output_modalities;
+  if (Array.isArray(out) && out.length && !out.includes("text")) return false;
+  const modality = m?.architecture?.modality || m?.modality;
+  if (typeof modality === "string" && modality.includes("->") && !modality.split("->")[1].includes("text")) return false;
+  if (typeof m?.type === "string" && /^(image|embedding|embeddings|audio|video|moderation|tts|stt)$/i.test(m.type)) return false;
+  return !NOT_CHAT.test(id);
+}
+
 export async function testConnection(router, key = "", { fetch: fetchFn = globalThis.fetch?.bind(globalThis), timeoutMs = 15000, headers: extra = {} } = {}) {
   const t0 = performance.now();
   const headers = { ...extra, ...(key ? { Authorization: `Bearer ${key}` } : {}) };
@@ -711,7 +725,7 @@ export async function testConnection(router, key = "", { fetch: fetchFn = global
   let body = null;
   try { body = await r.json(); } catch {}
   const list = Array.isArray(body?.data) ? body.data : Array.isArray(body?.models) ? body.models : [];
-  const models = list.map((m) => (typeof m === "string" ? m : m?.id || m?.name || "")).filter(Boolean).map((m) => m.replace(/^models\//, ""));
+  const models = list.filter(isChatModel).map((m) => (typeof m === "string" ? m : m?.id || m?.name || "")).filter(Boolean).map((m) => m.replace(/^models\//, ""));
   return { ok: true, status: r.status, ms, models: [...new Set(models)].sort() };
 }
 

@@ -220,6 +220,8 @@ export function startPopup(provider: PopupProvider, opts?: { store?: Store }): P
 export function checkAddress(value: string, opts?: { key?: string }):
   | { ok: true; url: string }
   | { ok: false; reason: "empty" | "invalid" | "scheme" | "mixed" | "key-in-url" };
+/** Whether a model can answer a chat: false for picture, sound and embedding models. Takes an id or a /models entry. */
+export function isChatModel(model: string | { id?: string; name?: string; type?: string; modality?: string; output_modalities?: string[]; architecture?: { modality?: string; output_modalities?: string[] } }): boolean;
 export function testConnection(router: string, key?: string, opts?: { fetch?: typeof fetch; timeoutMs?: number; headers?: Record<string, string> }):
   Promise<{ ok: boolean; status?: number; ms?: number; models: string[]; reason?: "refused" | "unreachable" | "http" }>;
 

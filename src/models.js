@@ -78,7 +78,7 @@ export function retryAfterMs(response) {
 }
 
 /**
- * Note what a call to a model came to. 429 (rate-limited) and 503 (unavailable) mark the
+ * Note what a call to a model came to. 429 (rate-limited) and 500, 502, 503, 504 (unavailable) mark the
  * model busy for its Retry-After; 402 (no credit for it) and 404 (no route to it) for an
  * hour; a success marks it usable again. Call it after your own fetch, or use
  * callModel(), which does it for you.
@@ -86,7 +86,8 @@ export function retryAfterMs(response) {
  */
 export function reportModelResult(setup, response) {
   if (!setup?.router || !setup?.model || !response) return false;
-  if (response.status === 429 || response.status === 503) {
+  // 500, 502 and 504 too: the provider couldn't reach the model just now.
+  if ([429, 500, 502, 503, 504].includes(response.status)) {
     markModelBusy(setup.router, setup.model, { retryAfterMs: retryAfterMs(response), status: response.status });
     return true;
   }
