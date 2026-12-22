@@ -181,6 +181,11 @@ suggests a $1 limit and a 1-day expiry for the test key; "Send a test message" c
 works. The key stays in that browser's `localStorage` for `http://localhost:8000`; Remove
 forgets it, and you delete it at openrouter.ai/settings/keys.
 
+The full panel, as a site would show it, is at **http://localhost:8000/demo/** with the
+same server. Its sign-ins are real too (OpenRouter and Otari). Add `?simulate`
+(http://localhost:8000/demo/?simulate) to try the panel with a simulated provider and fake
+keys, with nothing sent anywhere.
+
 ### Attributes
 
 | Attribute | Meaning |
