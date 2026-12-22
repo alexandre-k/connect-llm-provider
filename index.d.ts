@@ -45,7 +45,8 @@ export type KeyExpiration = "1-hour" | "1-day" | "7-days" | "30-days" | "90-days
 export const KEY_EXPIRATIONS: KeyExpiration[];
 /** What a sign-in lets the site suggest for the new key. The visitor can still change it on the provider's screen. */
 export interface KeyOptions {
-  limit?: { default?: string };
+  /** unit: what the limit is counted in ("USD" unless set, e.g. "pollen"); max: the most the sign-in takes. */
+  limit?: { default?: string; unit?: string; max?: number };
   expiration?: { default?: string; choices?: string[] };
 }
 export interface KeyCheck { valid: boolean | null; limit?: string; remaining?: string; expiresAt?: string }
@@ -63,7 +64,12 @@ interface ProviderBase {
 export interface RedirectProvider extends ProviderBase {
   kind: "redirect";
   authorize(ctx: { challenge: string; state: string; redirectUri: string; clientId: string; region?: Region; keyLabel: string; limit?: string; expiration?: string }): string;
-  exchange(ctx: { code: string; verifier: string; redirectUri: string; clientId: string; region?: Region; fetch: typeof fetch }): Promise<string>;
+  /** The key, or the key with when it expires and its limit, when the provider says. */
+  exchange(ctx: { code: string; verifier: string; redirectUri: string; clientId: string; region?: Region; fetch: typeof fetch }): Promise<string | { key: string; expiresAt?: string; limit?: string }>;
+  /** The client ID the provider registered for this site; the site's origin when unset. */
+  clientId?: string;
+  /** The provider's sign-in address, shown as "Continue to …" when it has no regions. */
+  signInUrl?: string;
   checkReply(params: URLSearchParams, region?: Region): string | null;
 }
 export interface PopupProvider extends ProviderBase {
@@ -81,6 +87,18 @@ export function otari(opts?: { model?: string; limit?: string | null; expiration
 export function openrouter(opts?: { model?: string; limit?: string | null; expiration?: KeyExpiration | null }): RedirectProvider;
 export function packetwraithPay(opts: { app: string; wallet?: string; router?: string; model?: string; services?: string[] }): PopupProvider;
 export function defaultProviders(): Provider[];
+
+// Optional providers (none is in defaultProviders()). See README "More providers".
+/** NanoGPT: no registration. The visitor sets a daily, weekly or monthly cap on NanoGPT's consent screen. */
+export function nanogpt(opts?: { model?: string; scope?: string }): RedirectProvider;
+/** Poe: register a client at poe.com/api/clients and pass its ID. */
+export function poe(opts: { clientId: string; model?: string }): RedirectProvider;
+/** Hugging Face Inference Providers: register a public OAuth app (or a Client ID Metadata Document URL) and pass its client ID. */
+export function huggingface(opts: { clientId: string; model?: string; scope?: string }): RedirectProvider;
+/** Pollinations: optional App Key (pk_…) as client ID. limit is in pollen (at most 10); expiration from 1 day to 1 year. */
+export function pollinations(opts?: { clientId?: string; model?: string; models?: string; limit?: string | null; expiration?: KeyExpiration | null }): RedirectProvider;
+/** The optional providers that need no registration: NanoGPT and Pollinations. */
+export function moreProviders(): RedirectProvider[];
 export function providerForKey(providers: Provider[], key: string): Provider | null;
 
 export type ErrorCode =

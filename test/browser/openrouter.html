@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://openrouter.ai; img-src 'self' data:">
+<title>OpenRouter sign-in test (connect-llm-provider)</title>
+<style>
+  :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+  body { margin: 0 auto; padding: 24px; max-width: 760px; display: grid; gap: 16px; }
+  h1 { font-size: 22px; margin: 0; }
+  p { margin: 0; }
+  code, pre { font: 13px/1.5 ui-monospace, monospace; }
+  pre { white-space: pre-wrap; border: 1px solid #8884; border-radius: 8px; padding: 12px; margin: 0; min-height: 4em; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button { font: inherit; padding: 6px 12px; }
+</style>
+</head>
+<body>
+  <h1>OpenRouter sign-in test</h1>
+  <p>Serve the repository folder with <code>python3 -m http.server 8000</code> and open
+    <code>http://localhost:8000/test/browser/openrouter.html</code>. Select Connect on
+    OpenRouter, approve the key on openrouter.ai, and come back here. The key stays in this
+    browser; this page shows only its last characters.</p>
+
+  <connect-llm-provider site-name="connect-llm-provider test" hide-footer no-auto-finish></connect-llm-provider>
+
+  <div class="row">
+    <button type="button" id="chat">Send a test message</button>
+    <button type="button" id="check">Check the saved key</button>
+    <button type="button" id="spec">Run spec checks</button>
+    <button type="button" id="clear">Clear log</button>
+  </div>
+  <pre id="log" aria-live="polite"></pre>
+
+  <script type="module" src="./openrouter.js"></script>
+</body>
+</html>

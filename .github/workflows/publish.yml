@@ -1,0 +1,62 @@
+name: publish
+# Publishes the package to npm with npm trusted publishing (OIDC): no npm token is stored
+# in this repository and no one-time code is needed. npm adds a provenance statement on its
+# own. One-time setup on npmjs.com: see "Publishing a release" in the README.
+#
+# Runs when a GitHub release is published (its tag must be v + the package.json version,
+# e.g. v0.2.0), or by hand from the Actions tab, where "dry run" (on by default) only
+# shows what would be published.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only show what would be published"
+        type: boolean
+        default: true
+permissions:
+  contents: read
+  id-token: write   # lets npm check that this workflow, in this repository, is publishing
+concurrency:
+  group: publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest   # trusted publishing needs a GitHub-hosted runner
+    # Must match the environment named in the trusted publisher on npmjs.com. Add required
+    # reviewers to it in Settings > Environments to approve each publish by hand.
+    environment: npm
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install -g npm@latest && npm --version
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install
+      - run: bun test
+      - name: Check the version
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          if [ "$EVENT" = "release" ] && [ "$TAG" != "v$version" ]; then
+            echo "::error::The release tag is $TAG but package.json says $version. Tag the release v$version."
+            exit 1
+          fi
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "::error::$name@$version is already on npm. Raise the version in package.json first."
+            exit 1
+          fi
+          echo "Publishing $name@$version"
+      - name: Publish (dry run)
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run
+        run: npm publish --dry-run
+      - name: Publish
+        if: github.event_name == 'release' || !inputs.dry_run
+        run: npm publish

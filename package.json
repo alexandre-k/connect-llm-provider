@@ -1,7 +1,7 @@
 {
   "name": "connect-llm-provider",
   "version": "0.2.0",
-  "description": "Let visitors of your website use their own LLM provider by signing in with OAuth (Otari, OpenRouter, a credits wallet, or your own). No key to copy, clear errors, a connection test and Open Agentic Web spec checks. Keys stay in the browser.",
+  "description": "Let visitors of your website use their own LLM provider by signing in with OAuth (Otari, OpenRouter, a credits wallet, and optionally NanoGPT, Poe, Hugging Face or Pollinations, or your own). No key to copy, clear errors, a connection test and Open Agentic Web spec checks. Keys stay in the browser.",
   "type": "module",
   "main": "./src/index.js",
   "module": "./src/index.js",
@@ -18,6 +18,10 @@
     "./headless": {
       "types": "./index.d.ts",
       "default": "./src/headless.js"
+    },
+    "./more-providers": {
+      "types": "./index.d.ts",
+      "default": "./src/more-providers.js"
     }
   },
   "files": [
@@ -44,7 +48,11 @@
     "custom-element",
     "otari",
     "openrouter",
-    "openai-compatible"
+    "openai-compatible",
+    "nanogpt",
+    "poe",
+    "huggingface",
+    "pollinations"
   ],
   "homepage": "https://github.com/alexandre-k/connect-llm-provider#readme",
   "bugs": {
@@ -57,5 +65,8 @@
   "license": "Apache-2.0",
   "devDependencies": {
     "happy-dom": "^20.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

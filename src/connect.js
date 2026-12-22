@@ -102,7 +102,8 @@ export function keyOptionsFor(provider, asked = {}) {
   const limit = "limit" in asked ? asked.limit : caps.limit?.default;
   if (caps.limit && limit !== undefined && limit !== null && String(limit).trim() !== "") {
     const n = Number(String(limit).trim().replace(/^\$/, ""));
-    if (Number.isFinite(n) && n > 0 && n < 1_000_000) out.limit = String(Math.round(n * 100) / 100);
+    const max = Number(caps.limit.max) > 0 ? Number(caps.limit.max) : 1_000_000;
+    if (Number.isFinite(n) && n > 0 && n < 1_000_000) out.limit = String(Math.round(Math.min(n, max) * 100) / 100);
   }
   const expiration = "expiration" in asked ? asked.expiration : caps.expiration?.default;
   if (caps.expiration && expiration && (caps.expiration.choices || KEY_EXPIRATIONS).includes(expiration)) out.expiration = expiration;
@@ -234,6 +235,11 @@ function switchToRedirect(pending) {
   return next;
 }
 
+// The client ID a provider registered for this site, or the site's own origin (Otari).
+function clientIdFor(provider) {
+  return typeof provider.clientId === "string" && provider.clientId ? provider.clientId : location.origin;
+}
+
 async function authorizeUrl(provider, pending, { siteName, limit, expiration }) {
   const region = provider.regions?.find((r) => r.id === pending.regionId) || provider.regions?.[0];
   const challenge = await challengeFor(pending.verifier);
@@ -241,7 +247,7 @@ async function authorizeUrl(provider, pending, { siteName, limit, expiration }) 
     challenge,
     state: pending.state,
     region,
-    clientId: location.origin,
+    clientId: clientIdFor(provider),
     redirectUri: location.origin + location.pathname,
     keyLabel: keyLabelFor(siteName),
     ...keyOptionsFor(provider, { ...(limit !== undefined ? { limit } : {}), ...(expiration !== undefined ? { expiration } : {}) }),
@@ -452,19 +458,29 @@ async function completeCallback(provider, pending, params, { store, fetch: fetch
   if (provider.checkReply(params, region)) return { ...base, status: "failed", code: "wrong_issuer" };
   if (Date.now() - pending.startedAt > provider.lifetimeMs) return { ...base, status: "failed", code: "expired" };
   let key;
+  let details = {};
   try {
-    key = await provider.exchange({
+    const got = await provider.exchange({
       code,
       verifier: pending.verifier,
       region,
-      clientId: location.origin,
+      clientId: clientIdFor(provider),
       redirectUri: location.origin + pending.path,
       fetch: fetchFn,
     });
+    // A provider may also say when the key expires and what it may spend.
+    if (got && typeof got === "object") {
+      key = typeof got.key === "string" ? got.key.trim() : "";
+      if (typeof got.expiresAt === "string" && !Number.isNaN(Date.parse(got.expiresAt))) details.expiresAt = got.expiresAt;
+      if (typeof got.limit === "string" && got.limit) details.limit = got.limit;
+    } else {
+      key = typeof got === "string" ? got.trim() : "";
+    }
+    if (!key) throw new Error(`${provider.name} sent no key`);
   } catch (e) {
     return { ...base, status: "failed", code: "exchange_failed", reason: e.message };
   }
-  const profile = saveConnected(store, provider, key, region, { fetch: fetchFn, revokeReplaced });
+  const profile = saveConnected(store, provider, key, region, { fetch: fetchFn, revokeReplaced, details });
   return profile ? { ...base, status: "connected", profile } : { ...base, status: "failed", code: "save_failed" };
 }
 
@@ -600,7 +616,7 @@ export function startPopup(provider, opts) {
   return startPopupSignIn(provider, opts).done;
 }
 
-function saveConnected(store, provider, key, region, { fetch: fetchFn, revokeReplaced = true } = {}) {
+function saveConnected(store, provider, key, region, { fetch: fetchFn, revokeReplaced = true, details = {} } = {}) {
   const router = provider.routerForKey?.(key) || region?.router || provider.router;
   const regionLabel = region && provider.regions?.length > 1 && region.id !== provider.regions[0].id ? ` ${region.id.toUpperCase()}` : "";
   const before = store.load().profiles.find((p) => p.provider === provider.id && p.router === router.replace(/\/+$/, ""));
@@ -611,8 +627,8 @@ function saveConnected(store, provider, key, region, { fetch: fetchFn, revokeRep
     router,
     model: provider.model,
     // A new key: what the old one said about its limit and expiry no longer holds.
-    limit: undefined,
-    expiresAt: undefined,
+    limit: details.limit,
+    expiresAt: details.expiresAt,
   }, { select: true });
   if (profile) store.applyToTab(profile);
   // The key this one replaces in this browser would otherwise stay alive, unused, on the

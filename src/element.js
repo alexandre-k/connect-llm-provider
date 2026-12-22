@@ -398,8 +398,8 @@ export class ConnectLlmProviderElement extends HTMLElement {
     const expValue = "expiration" in picked ? picked.expiration || "" : current.expiration || "";
     return h("fieldset", { class: "limits" },
       h("legend", { text: this.t("keyLimitsTitle") }),
-      caps.limit ? h("label", { class: "field", for: limId }, this.t("keyLimit"),
-        h("input", { id: limId, class: "num", type: "number", min: "0", step: "0.01", inputmode: "decimal", placeholder: this.t("keyLimitNone"),
+      caps.limit ? h("label", { class: "field", for: limId }, caps.limit.unit && caps.limit.unit !== "USD" ? this.t("keyLimitIn", { unit: caps.limit.unit }) : this.t("keyLimit"),
+        h("input", { id: limId, class: "num", type: "number", min: "0", step: "0.01", ...(caps.limit.max ? { max: String(caps.limit.max) } : {}), inputmode: "decimal", placeholder: this.t("keyLimitNone"),
           value: "limit" in picked ? picked.limit ?? "" : current.limit || "", oninput: (e) => set("limit", e.target.value) })) : null,
       caps.expiration ? h("label", { class: "field", for: expId }, this.t("keyExpiry"),
         h("span", { class: "sel" },
