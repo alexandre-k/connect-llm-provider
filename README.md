@@ -9,8 +9,10 @@ they picked.
 (Earlier versions were published as `byok-connect`.)
 
 - **Built-in providers**: Otari by Mozilla.ai (US and EU accounts), OpenRouter, and the
-  Packetwraith Pay credits wallet. Add your own in a few lines with `pkceProvider()`
-  (OAuth 2.0 + PKCE) or `popupProvider()` (popup + postMessage).
+  Packetwraith Pay credits wallet. **Optional**, off unless you add them: NanoGPT, Poe,
+  Hugging Face Inference Providers and Pollinations (see [More providers](#more-providers-optional)).
+  Add your own in a few lines with `pkceProvider()` (OAuth 2.0 + PKCE) or `popupProvider()`
+  (popup + postMessage).
 - **Errors handled for you**: every way a sign-in can stop (denied, cancelled, pop-up
   blocked, wrong state, wrong issuer, expired, storage blocked, insecure page, framed page)
   has a code and a plain sentence the visitor can act on (`messageFor(code)`).
@@ -160,6 +162,25 @@ const t = await testConnection(s.router, s.key); // { ok, status, ms, models, re
 
 The package's own tests run with `bun test` (happy-dom), with no network.
 
+### Try the OpenRouter sign-in in your browser
+
+`test/browser/openrouter.html` runs the real OpenRouter sign-in against the package's own
+source, with no build step. From the repository folder:
+
+```sh
+python3 -m http.server 8000
+```
+
+Then open **http://localhost:8000/test/browser/openrouter.html** and select Connect on
+OpenRouter. That same address is the callback: OpenRouter sends the sign-in window back to
+it with the code (OpenRouter takes `http://localhost` callbacks on any port, so another
+port works too if you change both). Use `localhost`, not `127.0.0.1` or a LAN address, so
+the page stays a secure context and the saved key stays with the same origin. The page
+suggests a $1 limit and a 1-day expiry for the test key; "Send a test message" calls
+`/chat/completions` with it, and "Check the saved key" asks OpenRouter whether it still
+works. The key stays in that browser's `localStorage` for `http://localhost:8000`; Remove
+forgets it, and you delete it at openrouter.ai/settings/keys.
+
 ### Attributes
 
 | Attribute | Meaning |
@@ -229,6 +250,62 @@ pkceProvider({
 });
 ```
 
+## More providers (optional)
+
+None of these is in `defaultProviders()` or the element's default list. Add the ones you
+want next to the defaults:
+
+```js
+import { otari, openrouter, nanogpt, poe, huggingface, pollinations } from "connect-llm-provider";
+
+panel.providers = [
+  otari(), openrouter(),
+  nanogpt(),                                   // no registration
+  pollinations({ clientId: "pk_…" }),          // App Key optional; limit is in pollen
+  poe({ clientId: "…" }),                      // register at poe.com/api/clients
+  huggingface({ clientId: "…" }),              // register a public OAuth app on huggingface.co
+];
+// moreProviders() is [nanogpt(), pollinations()]: the two that need no registration.
+```
+
+Pass the same list to `finishSignIn({ providers })`. Each one works like OpenRouter: the
+visitor approves a key on the provider's site (OAuth 2.0 + PKCE, S256), the sign-in window
+comes back with a one-time code, and this tab swaps it for the key. A saved key is reused,
+checked with the provider first. For Poe and Hugging Face, register the exact redirect URI:
+the page that runs the sign-in, without its query or `#hash` (for example
+`https://example.org/settings`). Each `model` default is only a starting point: pass
+`model` with one you have checked on that provider.
+
+| Provider | Needs from your site | Spending limit | Expiry | Saved key checked with | Old key revoked |
+|---|---|---|---|---|---|
+| NanoGPT | Nothing | Daily, weekly or monthly USD cap, set by the visitor on NanoGPT | None unless the visitor sets one | `GET /models` on its API (a refused key shows in the connection test) | Yes (`/oauth/revoke`) |
+| Poe | A client ID (poe.com/api/clients) | Poe points; not set by the site | Picked by the visitor; kept with the key | Its expiry, then `GET /models` on its API | No: delete it at poe.com/api/keys |
+| Hugging Face | A public OAuth app's client ID, or a Client ID Metadata Document URL | Billed to the visitor's account; not set by the site | Set by Hugging Face; kept with the key | `GET /oauth/userinfo` | No: the visitor removes the app in their settings |
+| Pollinations | Optional App Key (`pk_…`) as client ID | Suggested (`budget`, in pollen, up to 10), visitor can change | Suggested (1 day to 1 year), visitor can change; kept with the key | `GET /api/oauth/userinfo` | No: revoke it in the Pollinations dashboard |
+
+Sources (December 2026): [NanoGPT OAuth PKCE](https://docs.nano-gpt.com/api-reference/miscellaneous/oauth-pkce),
+[Sign in with Poe](https://creator.poe.com/docs/external-applications/sign-in-with-poe),
+[Hugging Face OAuth](https://huggingface.co/docs/hub/oauth),
+[Pollinations BYOP](https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_POLLEN.md).
+
+### Checked and not added
+
+These were checked in December 2026 for a sign-in where a visitor approves a key for a
+browser-only site, as above. None offers one yet.
+
+| Provider | What it offers | Where we looked |
+|---|---|---|
+| OpenAI | Sign in with ChatGPT is identity only, for selected partners; using a ChatGPT plan for model calls is limited to open-source and locally hosted apps, through a loopback callback. API keys otherwise. | [developers.openai.com/siwc](https://developers.openai.com/siwc/quickstart), [plan usage](https://developers.openai.com/siwc/token-sharing-open-source) |
+| Anthropic | Sign in with Claude (beta) is identity; billing a customer's Claude organization needs a back end with client authentication, a pushed authorization request and an organization admin's approval. | [Sign in with Claude flow](https://platform.claude.com/docs/en/manage-claude/oauth-apps/sign-in-with-claude-flow), [endpoints and parameters](https://platform.claude.com/docs/en/manage-claude/oauth-apps/endpoints-and-parameters) |
+| Google Gemini | OAuth needs your own Google Cloud project, consent screen and scope verification; no spending limit for the visitor. | [Gemini API OAuth quickstart](https://ai.google.dev/gemini-api/docs/oauth) |
+| Mistral | API keys only. | [Mistral API keys](https://docs.mistral.ai/admin/security-access/api-keys) |
+| Groq | API keys only. | [Groq quickstart](https://console.groq.com/docs/quickstart) |
+| DeepSeek | API keys only. | [DeepSeek API docs](https://api-docs.deepseek.com/) |
+| xAI | API keys and management keys only. | [xAI management API auth](https://docs.grok.com/developers/rest-api-reference/management/auth.md) |
+| Vercel AI Gateway | API keys and OIDC tokens of your own Vercel deployments. | [AI Gateway authentication](https://vercel.com/docs/ai-gateway/authentication-and-byok/authentication) |
+| Chutes | Sign in with Chutes needs a client secret on your server for the token exchange. | [Sign in with Chutes](https://chutes.ai/docs/sign-in-with-chutes/overview) |
+| Kilo Gateway | Works from the browser, but gives 10-minute tokens that must be refreshed, which this package's saved keys don't do yet. | [Kilo OAuth for third-party apps](https://kilo.ai/docs/gateway/oauth) |
+
 ## Security and the Open Agentic Web spec
 
 Written against the Open Agentic Web MVP Profile 0.3 (section 4, pluggable inference and
@@ -249,6 +326,32 @@ BYOK; section 5, security), and checked by `specChecks()`:
 - With no setup, `active()` is `null` so your page can show a clear message.
 - Keys live in `localStorage` for your origin, so any script on your page can read them.
   Load no third-party scripts and send a strict Content Security Policy.
+
+## Publishing a release
+
+`.github/workflows/publish.yml` publishes to npm with
+[npm trusted publishing](https://docs.npmjs.com/trusted-publishers): GitHub Actions proves
+to npm which repository and workflow is publishing (OIDC), so no npm token is stored in the
+repository and no one-time code is asked for, even with two-factor authentication on. npm
+adds a provenance statement on its own.
+
+One-time setup on npmjs.com (the package already exists there):
+
+1. Open the package's **Settings** on npmjs.com, find **Trusted Publisher** and pick
+   **GitHub Actions**.
+2. Fill in: organization or user `alexandre-k`, repository `connect-llm-provider`,
+   workflow filename `publish.yml`, environment `npm`. Save.
+3. Optional, recommended by npm: under **Publishing access**, choose **Require two-factor
+   authentication and disallow tokens**. Trusted publishing keeps working, since it uses no
+   token. Do it after the first publish from the workflow works.
+4. Optional: in the GitHub repository, **Settings > Environments > npm**, add yourself as a
+   required reviewer, so each publish waits for your approval.
+
+Then, for each release: raise `version` in `package.json`, merge, and publish a GitHub
+release tagged `v` + that version (for example `v0.2.0`). The workflow runs the tests,
+checks that the tag matches and that the version isn't on npm yet, and publishes. From the
+Actions tab you can also run it by hand; "dry run" (on by default) only shows what would be
+published. npm asks that a new trusted publisher publish within 2 days, or set it up again.
 
 ## License
 

@@ -50,7 +50,7 @@
  */
 
 /** The expiries the Otari and OpenRouter consent screens take. */
-const EXPIRATIONS = ["1-hour", "1-day", "7-days", "30-days", "90-days", "180-days", "1-year", "never"];
+export const EXPIRATIONS = ["1-hour", "1-day", "7-days", "30-days", "90-days", "180-days", "1-year", "never"];
 
 /**
  * A redirect (OAuth + PKCE) sign-in provider.
@@ -60,8 +60,11 @@ const EXPIRATIONS = ["1-hour", "1-day", "7-days", "30-days", "90-days", "180-day
  * @param {(ctx: {challenge:string, state:string, redirectUri:string, clientId:string, region?:Region, keyLabel:string, limit?:string, expiration?:string}) => string} cfg.authorize
  *   Returns the provider URL to send the visitor to. `limit` and `expiration` are set only
  *   when the provider declares them in `keyOptions` and the site or visitor picked them.
- * @param {(ctx: {code:string, verifier:string, redirectUri:string, clientId:string, region?:Region, fetch: typeof fetch}) => Promise<string>} cfg.exchange
- *   Swaps the one-time code for a key.
+ * @param {(ctx: {code:string, verifier:string, redirectUri:string, clientId:string, region?:Region, fetch: typeof fetch}) => Promise<string|{key: string, expiresAt?: string, limit?: string}>} cfg.exchange
+ *   Swaps the one-time code for a key. It may also say when the key expires and its limit.
+ * @param {string} [cfg.clientId]
+ *   The client ID the provider registered for this site. Without it, the site's own origin
+ *   is sent (Otari takes that; OpenRouter needs none).
  * @param {(params: URLSearchParams, region?: Region) => string|null} [cfg.checkReply]
  *   Returns a reason when the reply must be refused (wrong issuer...), else null.
  * @returns {Provider & {authorize: Function, exchange: Function, checkReply: Function, lifetimeMs: number}}
@@ -94,11 +97,11 @@ export function popupProvider(cfg) {
   };
 }
 
-async function readJson(response) {
+export async function readJson(response) {
   try { return await response.json(); } catch { return null; }
 }
 
-async function post(fetchFn, url, init, who) {
+export async function post(fetchFn, url, init, who) {
   let response;
   try {
     response = await fetchFn(url, { method: "POST", cache: "no-store", signal: AbortSignal.timeout(15000), ...init });
@@ -320,7 +323,10 @@ export function packetwraithPay(opts) {
   });
 }
 
-/** The default provider list: Otari and OpenRouter. Add packetwraithPay({app}) yourself. */
+/**
+ * The default provider list: Otari and OpenRouter. Add packetwraithPay({app}) yourself, and
+ * any of the optional ones in more-providers.js (NanoGPT, Poe, Hugging Face, Pollinations).
+ */
 export function defaultProviders() {
   return [otari(), openrouter()];
 }

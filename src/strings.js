@@ -24,6 +24,7 @@ export const STRINGS = {
   savedKeyHere: "A {name} key ({hint}) is saved in this browser. Connect uses it again; no new key is made.",
   keyLimitsTitle: "Limits for the new key",
   keyLimit: "Spending limit (USD)",
+  keyLimitIn: "Spending limit ({unit})",
   keyLimitNone: "No limit",
   keyExpiry: "Key expires after",
   keyLimitsNote: "Suggested to {site}. You can change them there before you approve.",

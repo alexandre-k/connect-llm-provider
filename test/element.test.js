@@ -9,7 +9,7 @@ for (const k of ["window", "document", "HTMLElement", "customElements", "CustomE
 globalThis.isSecureContext = true;
 globalThis.self = globalThis.top = globalThis;
 
-const { defineConnectLlmProvider, otari, openrouter, packetwraithPay, createStore } = await import("../src/index.js");
+const { defineConnectLlmProvider, otari, openrouter, packetwraithPay, pollinations, nanogpt, createStore } = await import("../src/index.js");
 defineConnectLlmProvider();
 
 function mount(attrs = {}) {
@@ -228,6 +228,17 @@ describe("<connect-llm-provider>", () => {
     expect($(el, ".saved")).toBe(null);
     expect($(el, ".foot")).toBe(null);
     expect($(el, ".card")).toBeTruthy();
+  });
+
+  test("optional providers show only when the site adds them; Pollinations' limit is in pollen", () => {
+    const el = mount();
+    expect($$(el, ".tile").map((t) => t.querySelector(".n").textContent)).not.toContain("Pollinations");
+    el.providers = [otari(), openrouter(), nanogpt(), pollinations()];
+    expect($$(el, ".tile").map((t) => t.querySelector(".n").textContent)).toEqual(["Otari", "OpenRouter", "NanoGPT", "Pollinations"]);
+    const labels = $$(el, ".limits label.field").map((l) => l.textContent);
+    expect(labels.some((t) => t.startsWith("Spending limit (pollen)"))).toBe(true);
+    expect(byId(el, "limit-pollinations").getAttribute("max")).toBe("10");
+    expect(byId(el, "limit-nanogpt")).toBe(null);
   });
 
   test("strings can be translated", () => {
