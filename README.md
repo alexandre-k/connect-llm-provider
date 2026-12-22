@@ -44,7 +44,7 @@ The shortest version is two lines, with no settings: Otari and OpenRouter, and t
 finishes the sign-in by itself ([examples/minimal](examples/minimal/)).
 
 ```html
-<connect-llm-provider></connect-llm-provider>
+<connect-llm-provider simple></connect-llm-provider>
 <script type="module" src="https://cdn.jsdelivr.net/npm/connect-llm-provider@0.3/src/define.js"></script>
 ```
 
@@ -100,7 +100,7 @@ this browser.
 ### One key per provider, reused
 
 A key this browser already holds for a provider (and Otari account region) is used again:
-the tile's button reads **Connect again**, and it checks the key with the provider instead of
+the tile's button reads **Use saved key**, and it checks the key with the provider instead of
 opening a sign-in, so no new key is made. If the provider no longer accepts it (expired,
 revoked, or out of credit), it is removed and the panel says so. A saved key that has passed
 its expiry date shows plain **Connect**, which makes a new one. **Replace key** always makes a
@@ -118,6 +118,32 @@ where they can delete it. **Forget all** does the same for every saved key.
 | Otari | Suggested (`limit`, USD), visitor can change | Suggested (`expiration`), visitor can change | `GET /api/v1/models` (401 when expired or revoked) | Yes (`/oauth/apps/revoke`) |
 | OpenRouter | Suggested (`limit`, USD), visitor can change | Suggested (`expiration`), visitor can change | `GET /api/v1/key` (limit, remaining, expiry, reset period) | No: delete it on openrouter.ai |
 | Packetwraith Pay | Set in the wallet's own window | Set in the wallet | `GET /models` on its gateway | No |
+
+### Encrypted saved keys
+
+With the `encryption` attribute, the saved list offers **Encrypt saved keys with a
+passphrase**. It's the visitor's choice, and nothing changes for those who don't use it.
+
+- The passphrase turns into an AES-GCM 256-bit key with PBKDF2-SHA-256 (600,000
+  iterations, a random salt). Each saved key is sealed with its own random IV. After that,
+  `localStorage` holds no key in plain text, only the sealed copies.
+- Neither the passphrase nor the derived key is stored. On each visit the panel asks for the
+  passphrase once, and the keys stay unlocked in that tab until it closes or the visitor
+  chooses **Lock now**.
+- A key saved while locked stays in that tab only, and is sealed as soon as the visitor
+  unlocks.
+- A forgotten passphrase can't be recovered. The visitor removes the keys and connects
+  again. **Stop encrypting** asks for the passphrase and saves the keys in plain text again.
+
+What it protects against: someone reading the browser's stored data later, from the disk, a
+backup or a profile copied to another machine. What it doesn't: a script running on your
+page while the keys are unlocked, which could read them as your own code does. The key in
+use also sits in `sessionStorage` for that tab, as before, until the tab closes. The
+nsDeploy runtime then reads it from the tab, but not from the encrypted saved list.
+
+Without the element, the same is on the store: `store.encryption()` (`"off"`, `"locked"`,
+`"unlocked"`), `enableEncryption(passphrase)`, `unlock(passphrase)`, `lock()` and
+`disableEncryption(passphrase)`.
 
 ### Busy models
 
@@ -172,7 +198,7 @@ daily, weekly or monthly cap on its own consent screen; Otari, Poe, Hugging Face
 Pollinations document neither. The key's label already carries your site's name.
 
 `savedKeyFor(provider, { regionId })` tells you whether Connect would reuse a key, so your
-button can say "Connect again". `keyOptionsFor(provider)` and `provider.keyOptions` say which
+button can say "Use saved key". `keyOptionsFor(provider)` and `provider.keyOptions` say which
 limits a provider takes and what it suggests by default.
 
 ### The sign-in window
@@ -263,6 +289,8 @@ debugging.
 | `theme` | `light`, `dark` or `auto`. By default it follows the page's `color-scheme`. |
 | `hide-header`, `hide-saved`, `hide-footer` | Leave out the title and status, the saved list, or the privacy line. |
 | `bare` | Drop the panel's own border, padding and shadow, to sit inside a card of your own. |
+| `simple` | The fewest words: a saved key is used again behind a plain Connect, and the notes about saved keys, Replace key and the Disconnect note are left out. |
+| `encryption` | Offer the visitor to encrypt their saved keys with a passphrase. See [Encrypted saved keys](#encrypted-saved-keys). |
 | `no-auto-finish` | Don't finish a pending sign-in in `connectedCallback` (you call `finishSignIn` yourself). |
 
 ### Slots
@@ -279,7 +307,7 @@ and `"region.<id>"`).
 
 ### Events
 
-`llm-apply` (cancelable, `{setup}`), `llm-signin` (`{status, providerId, code, reused}`),
+`llm-apply` (cancelable, `{setup}`), `llm-unlock` (the visitor unlocked their encrypted keys), `llm-signin` (`{status, providerId, code, reused}`),
 `llm-disconnect` (`{id}`; the setup stays saved), `llm-remove` (`{id, wasActive}`; `id` is
 `"*"` when all were forgotten).
 
@@ -300,7 +328,7 @@ out. Style it three ways:
    `--llm-font-display`, `--llm-font-mono`. The defaults use the design's fonts (Commissioner,
    Albert Sans, Spline Sans Mono) when the page loads them, and system fonts otherwise.
 3. **`::part()`** for anything else: `panel`, `header`, `status`, `notice`,
-   `provider-tile`, `connect-button`, `key-field`, `limit-fields`, `connected-details`,
+   `provider-tile`, `connect-button`, `key-field`, `limit-fields`, `connected-details`, `vault`,
    `saved-list`, `footer`.
 
 ```css

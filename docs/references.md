@@ -24,6 +24,9 @@ detail that isn't covered by the tests.
 | [Secure contexts](https://w3c.github.io/webappsec-secure-contexts/) | OAuth sign-ins are offered only on https or localhost, because PKCE needs `crypto.subtle`. | |
 | [HTML messaging](https://html.spec.whatwg.org/multipage/web-messaging.html) (`postMessage`, `BroadcastChannel`) | The sign-in window hands its code back to the tab that opened it, checked against the page's own origin. Packetwraith Pay's wallet window posts the key the same way. | Cross-origin messages from any other origin. |
 | [RFC 9110, HTTP semantics](https://www.rfc-editor.org/rfc/rfc9110#name-retry-after) | A 429 or 503 marks a model busy for its `Retry-After`, given in seconds or as a date. | |
+| [Web Cryptography API](https://www.w3.org/TR/webcrypto-2/) | Encrypted saved keys use `crypto.subtle` only: PBKDF2 to derive the key, AES-GCM to seal, a non-extractable key held in memory. | Any other cipher or key store. |
+| [RFC 8018, PBKDF2](https://www.rfc-editor.org/rfc/rfc8018) and [NIST SP 800-38D, GCM](https://csrc.nist.gov/pubs/sp/800/38/d/final) | PBKDF2 with HMAC-SHA-256 and a 16-byte random salt; AES-256-GCM with a 12-byte random IV per sealed key. | |
+| [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) | 600,000 PBKDF2-HMAC-SHA256 iterations by default. | |
 | [Fetch standard, CORS](https://fetch.spec.whatwg.org/#http-cors-protocol) | Every request goes from the visitor's browser straight to the provider, with `credentials: "omit"`. A provider has to allow cross-origin requests for that to work. | Proxies. A site that runs its own relay passes it as `relay`, and that relay sees the key. |
 
 ## Providers that sign in with OAuth

@@ -15,7 +15,7 @@ connection; the panel itself comes from this repository's `src/`. They share
 ## Minimal
 
 ```html
-<connect-llm-provider></connect-llm-provider>
+<connect-llm-provider simple></connect-llm-provider>
 <script type="module" src="https://cdn.jsdelivr.net/npm/connect-llm-provider@0.3/src/define.js"></script>
 ```
 

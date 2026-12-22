@@ -59,7 +59,7 @@ const markOf = (p) => p.mark || (p.name.match(/[A-Z]/g) || [p.name[0] || "?"]).s
 let uid = 0;
 
 export class ConnectLlmProviderElement extends HTMLElement {
-  static get observedAttributes() { return ["site-name"]; }
+  static get observedAttributes() { return ["site-name", "simple"]; }
 
   constructor() {
     super();
@@ -154,6 +154,10 @@ export class ConnectLlmProviderElement extends HTMLElement {
   }
 
   // ── state ───────────────────────────────────────────────────────────────────
+
+  // simple: the fewest words. A saved key is used again behind a plain Connect, and the
+  // notes about saved keys and Replace key are left out.
+  _simple() { return this.hasAttribute("simple"); }
 
   _provider(id) { return this._providers.find((p) => p.id === id) || null; }
   _site(p) { return p ? p.site || signInHost(p, this._regions[p.id]) : ""; }
@@ -394,12 +398,12 @@ export class ConnectLlmProviderElement extends HTMLElement {
       go = h("button", { type: "button", class: "primary go", part: "connect-button", id: goId, "aria-busy": "true", disabled: true },
         h("span", { class: "spin", "aria-hidden": "true" }), h("span", { text: this.t(isKey ? "checkingKey" : "connecting") }));
     } else if (on) {
-      go = isKey ? null : h("button", { type: "button", class: "go", part: "connect-button", id: goId, disabled: !av.ok || !!this._busy,
+      go = isKey || this._simple() ? null : h("button", { type: "button", class: "go", part: "connect-button", id: goId, disabled: !av.ok || !!this._busy,
         "aria-label": this.t("newKeyTo", { name: p.name }), text: this.t("newKey"), onclick: () => this._connect(p.id, { fresh: true }) });
     } else {
       go = h("button", { type: "button", class: "primary go", part: "connect-button", id: goId, disabled: !av.ok || !!this._busy,
-        "aria-label": this.t(saved ? "useSavedTo" : isKey ? "saveKeyTo" : "connectTo", { name: p.name }),
-        text: this.t(saved ? "useSaved" : isKey ? "saveKey" : "connect"), onclick: () => this._connect(p.id) });
+        "aria-label": this.t(saved && !this._simple() ? "useSavedTo" : isKey ? "saveKeyTo" : "connectTo", { name: p.name }),
+        text: this.t(saved && !this._simple() ? "useSaved" : isKey ? "saveKey" : "connect"), onclick: () => this._connect(p.id) });
     }
 
     let regions = null;
@@ -420,8 +424,9 @@ export class ConnectLlmProviderElement extends HTMLElement {
       why ? h("p", { class: "why", text: why }) : null,
       on ? null : regions,
       expired && !busy ? h("p", { class: "note", text: this.t("savedExpired", { name: p.name }) }) : null,
-      saved && !busy ? h("p", { class: "note", text: this.t(isKey ? "savedPastedHere" : "savedKeyHere", { name: p.name, hint: keyHint(saved.key) }) }) : null,
-      saved && !busy ? h("button", { type: "button", class: "link", id: `${this._id}-new-${p.id}`, disabled: !av.ok || !!this._busy,
+      !saved && !on && !busy && this._store.load().profiles.some((x) => x.locked && x.provider === p.id) ? h("p", { class: "note", text: this.t("savedLocked", { name: p.name }) }) : null,
+      saved && !busy && !this._simple() ? h("p", { class: "note", text: this.t(isKey ? "savedPastedHere" : "savedKeyHere", { name: p.name, hint: keyHint(saved.key) }) }) : null,
+      saved && !busy && !this._simple() ? h("button", { type: "button", class: "link", id: `${this._id}-new-${p.id}`, disabled: !av.ok || !!this._busy,
         "aria-label": this.t(isKey ? "otherKeyTo" : "newKeyTo", { name: p.name }), text: this.t(isKey ? "otherKey" : "newKey"),
         onclick: () => (isKey ? this._forgetForPaste(saved) : this._connect(p.id, { fresh: true })) }) : null,
       on || busy || saved || !av.ok ? null : isKey ? this._keyField(p) : this._limitsFor(p),
@@ -536,7 +541,7 @@ export class ConnectLlmProviderElement extends HTMLElement {
         h("button", { type: "button", id: `${this._id}-test`, text: this.t("test"), onclick: () => this._runTest() }),
         h("button", { type: "button", class: "danger", id: `${this._id}-disconnect`, text: this.t("disconnect"), onclick: () => this._disconnect() })),
       h("p", { class: "result", id: `${this._id}-result`, role: "status", "aria-live": "polite", hidden: true }),
-      h("p", { class: "note", text: this.t("disconnectNote") }));
+      this._simple() ? null : h("p", { class: "note", text: this.t("disconnectNote") }));
   }
 
   // Removing a key here also deletes it at the provider where the provider lets a key
@@ -604,7 +609,80 @@ export class ConnectLlmProviderElement extends HTMLElement {
         onclick: () => { this._confirmClear = true; this._render(); this._root.getElementById(`${this._id}-clear-yes`)?.focus(); } });
     return h("section", { class: "saved", part: "saved-list", "aria-labelledby": titleId },
       h("h3", { id: titleId, text: this.t("savedTitle") }),
+      this._vaultBox(profiles),
       profiles.length ? list : h("p", { class: "empty", text: this.t("savedEmpty") }), forget);
+  }
+
+  // Encrypted saved keys, when the site offers them (the encryption attribute): turn it on
+  // with a passphrase, unlock on each visit, lock, or turn it off.
+  _vaultBox(profiles) {
+    const state = this._store.encryption?.() || "off";
+    if (!this.hasAttribute("encryption") && state === "off") return null;
+    const id = (x) => `${this._id}-vault-${x}`;
+    const pass = (name, label, auto) => h("label", { class: "field", for: id(name) }, label,
+      h("input", { id: id(name), class: "key", type: "password", autocomplete: auto, spellcheck: "false" }));
+    const val = (name) => this._root.getElementById(id(name))?.value || "";
+    const busy = this._vaultBusy;
+    const run = async (fn) => {
+      this._vaultBusy = true;
+      this._vaultError = "";
+      this._render();
+      try { await fn(); } catch (e) { this._vaultError = e.message || String(e); }
+      this._vaultBusy = false;
+      this._render();
+    };
+    const err = this._vaultError ? h("p", { class: "why", role: "alert", text: this._vaultError }) : null;
+    const form = (kids, onsubmit) => h("form", { class: "keybox", part: "vault", onsubmit: (e) => { e.preventDefault(); onsubmit(); } }, ...kids);
+
+    if (state === "locked") {
+      return form([
+        h("p", { class: "note", text: this.t("vaultLocked") }),
+        pass("unlock", this.t("vaultPassphrase"), "current-password"), err,
+        h("button", { type: "submit", class: "primary", id: id("unlock-go"), disabled: busy, text: this.t(busy ? "vaultWorking" : "vaultUnlock") }),
+      ], () => { const pw = val("unlock"); return run(async () => {
+        if (!(await this._store.unlock(pw))) throw new Error(this.t("vaultWrong"));
+        const sel = this._store.selected();
+        if (sel?.key) this._store.applyToTab(sel);
+        this._test = null;
+        this.dispatchEvent(new CustomEvent("llm-unlock", { bubbles: true, composed: true }));
+      }); });
+    }
+    if (state === "unlocked") {
+      if (this._vaultMode === "off") {
+        return form([
+          h("p", { class: "note", text: this.t("vaultOffNote") }),
+          pass("off", this.t("vaultPassphrase"), "current-password"), err,
+          h("div", { class: "row" },
+            h("button", { type: "submit", class: "danger-outline", id: id("off-go"), disabled: busy, text: this.t(busy ? "vaultWorking" : "vaultTurnOff") }),
+            h("button", { type: "button", text: this.t("cancel"), onclick: () => { this._vaultMode = ""; this._vaultError = ""; this._render(); } })),
+        ], () => { const pw = val("off"); return run(async () => {
+          if (!(await this._store.disableEncryption(pw))) throw new Error(this.t("vaultWrong"));
+          this._vaultMode = "";
+        }); });
+      }
+      return h("div", { class: "keybox", part: "vault" },
+        h("p", { class: "note", text: this.t("vaultOn") }),
+        h("div", { class: "row" },
+          h("button", { type: "button", id: id("lock"), text: this.t("vaultLock"), onclick: () => { this._store.lock(); this._test = null; this._notice = null; this._render(); } }),
+          h("button", { type: "button", class: "link", id: id("off"), text: this.t("vaultStop"), onclick: () => { this._vaultMode = "off"; this._render(); this._root.getElementById(id("off"))?.focus(); } })));
+    }
+    if (this._vaultMode !== "on") {
+      return h("button", { type: "button", class: "link", id: id("start"), text: this.t("vaultStart"),
+        onclick: () => { this._vaultMode = "on"; this._render(); this._root.getElementById(id("new"))?.focus(); } });
+    }
+    return form([
+      h("p", { class: "note", text: this.t("vaultStartNote") }),
+      pass("new", this.t("vaultNew"), "new-password"),
+      pass("again", this.t("vaultAgain"), "new-password"), err,
+      h("div", { class: "row" },
+        h("button", { type: "submit", class: "primary", id: id("on-go"), disabled: busy, text: this.t(busy ? "vaultWorking" : "vaultTurnOn") }),
+        h("button", { type: "button", text: this.t("cancel"), onclick: () => { this._vaultMode = ""; this._vaultError = ""; this._render(); } })),
+    ], () => { const a = val("new"); const b = val("again"); return run(async () => {
+      if (a.length < 8) throw new Error(this.t("vaultShort"));
+      if (a !== b) throw new Error(this.t("vaultMismatch"));
+      await this._store.enableEncryption(a, this._vaultOptions || {});
+      this._vaultMode = "";
+    }); });
   }
 }
 

@@ -17,6 +17,10 @@ export interface Profile {
   limitReset?: "daily" | "weekly" | "monthly";
   runner: boolean;
   updatedAt: string;
+  /** The key, encrypted, when encryption is on. */
+  sealed?: { iv: string; ct: string };
+  /** true when the key is encrypted and not unlocked in this tab (key is then ""). */
+  locked?: boolean;
 }
 export type PublicSetup = Omit<Profile, "key"> & { hasKey: boolean; keyHint: string };
 
@@ -34,8 +38,18 @@ export interface Store {
   clear(): ReturnType<Store["load"]>;
   select(id: string): ReturnType<Store["load"]>;
   applyToTab(setup: { key?: string; router?: string; model?: string } | null): void;
-  /** The setup this tab uses, or null when none (or an empty one) is pinned. */
+  /** The setup this tab uses, or null when none (or an empty one) is pinned, or its key is locked. */
   active(): { key: string; router: string; model: string } | null;
+  /** Encrypted saved keys: "off", "locked" (passphrase not given in this tab) or "unlocked". */
+  encryption(): "off" | "locked" | "unlocked";
+  /** Encrypt every saved key, and every key saved from now on, with a passphrase (PBKDF2-SHA-256 + AES-GCM). */
+  enableEncryption(passphrase: string, opts?: { iterations?: number }): Promise<void>;
+  /** Unlock the saved keys in this tab. false for a wrong passphrase. */
+  unlock(passphrase: string): Promise<boolean>;
+  /** Forget the decrypted keys in this tab and stop using the setup here. */
+  lock(): void;
+  /** Save the keys without encryption again. false for a wrong passphrase. */
+  disableEncryption(passphrase: string): Promise<boolean>;
 }
 export function createStore(options?: Partial<StoreNames> & { local?: Storage; session?: Storage }): Store;
 export function guessName(p: { router?: string; model?: string }): string;

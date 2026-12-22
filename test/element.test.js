@@ -138,7 +138,7 @@ describe("<connect-llm-provider>", () => {
     expect(createStore().load().profiles.length).toBe(1);
     expect(createStore().active()).toBe(null);
     expect($(el, ".tile.on")).toBe(null);
-    expect(byId(el, "go-otari").textContent).toBe("Connect again");
+    expect(byId(el, "go-otari").textContent).toBe("Use saved key");
     expect($(el, '[data-provider="otari"] .note').textContent).toContain("A Otari key (…3456) is saved in this browser");
   });
 
@@ -321,7 +321,7 @@ describe("<connect-llm-provider>", () => {
     expect($(el, ".more .why")).toBe(null);
   });
 
-  test("an expired saved key shows Connect, not Connect again", () => {
+  test("an expired saved key shows Connect, not Use saved key", () => {
     const store = createStore();
     store.upsert({ provider: "openrouter", key: "sk-or-v1-abcdef123456", router: "https://openrouter.ai/api/v1", model: "x", name: "OpenRouter", expiresAt: "2020-01-01T00:00:00Z" }, { select: false });
     const el = mount();
@@ -361,5 +361,59 @@ describe("<connect-llm-provider>", () => {
     await tick(10);
     expect(calls.sort()).toEqual(["https://api.otari.ai/api/v1/oauth/apps/revoke", "https://nano-gpt.com/oauth/revoke"]);
     expect($(el, ".notice").textContent).toContain("deleted them at their providers");
+  });
+
+  test("simple: a saved key is used behind a plain Connect, with no notes about it", () => {
+    const store = createStore();
+    store.upsert({ provider: "openrouter", key: "sk-or-v1-abcdef123456", router: "https://openrouter.ai/api/v1", model: "x", name: "OpenRouter" }, { select: false });
+    const el = mount({ simple: "" });
+    expect(byId(el, "go-openrouter").textContent).toBe("Connect");
+    expect($(el, '[data-provider="openrouter"] .note')).toBe(null);
+    expect(byId(el, "new-openrouter")).toBe(null);
+    const p = store.load().profiles[0];
+    store.select(p.id);
+    store.applyToTab(p);
+    el.showResult({ status: "connected", providerId: "openrouter", profile: p, reused: true });
+    expect(byId(el, "go-openrouter")).toBe(null); // no Replace key
+    expect($(el, ".more").textContent).not.toContain("Disconnect stops using");
+  });
+
+  test("encryption: turn it on, lock, unlock with the passphrase, wrong passphrase refused", async () => {
+    const store = createStore();
+    const p = store.upsert({ provider: "openrouter", key: "sk-or-v1-abcdef123456", router: "https://openrouter.ai/api/v1", model: "x", name: "OpenRouter" });
+    store.applyToTab(p);
+    globalThis.fetch = async () => new Response(JSON.stringify({ data: [{ id: "x" }] }), { status: 200 });
+    const el = mount({ encryption: "" });
+    el._vaultOptions = { iterations: 1000 };
+    const v = (x) => byId(el, `vault-${x}`);
+    v("start").click();
+    v("new").value = "short";
+    v("again").value = "short";
+    v("on-go").click();
+    await tick(50);
+    expect($(el, ".saved .why").textContent).toContain("at least 8");
+    v("new").value = "correct horse";
+    v("again").value = "correct horse";
+    v("on-go").click();
+    await tick(200);
+    expect(localStorage.getItem(store.names.storeKey)).not.toContain("abcdef123456");
+    expect($(el, '[part~="vault"]').textContent).toContain("unlocked on this visit");
+    v("lock").click();
+    expect($(el, ".tile.on")).toBe(null);
+    expect($(el, '[data-provider="openrouter"] .note').textContent).toContain("saved but locked");
+    v("unlock").value = "wrong one";
+    v("unlock-go").click();
+    await tick(200);
+    expect($(el, ".saved .why").textContent).toContain("doesn't open");
+    v("unlock").value = "correct horse";
+    v("unlock-go").click();
+    await tick(200);
+    expect(createStore().active().key).toBe("sk-or-v1-abcdef123456");
+    expect($(el, ".tile.on").dataset.provider).toBe("openrouter");
+  });
+
+  test("encryption stays off and out of sight unless the site offers it", () => {
+    const el = mount();
+    expect(byId(el, "vault-start")).toBe(null);
   });
 });
