@@ -14,7 +14,7 @@ import { STRINGS, fill, messageFor } from "./strings.js";
 import { sharedSheet, CSS } from "./styles.js";
 import { createStore, keyHint, LIMIT_RESETS } from "./store.js";
 import { defaultProviders, providerForKey } from "./providers.js";
-import { callModel, modelBusyUntil, nextModelReturn, onModelStatus } from "./models.js";
+import { checkModel, modelBusyUntil, modelWorks, nextModelReturn, onModelStatus } from "./models.js";
 import { availability, connectWithKey, finishSignIn, hasPendingSignIn, isChatModel, keyOptionsFor, revokeKey, savedKeyFor, signInHost, startSignIn, testConnection } from "./connect.js";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -59,13 +59,6 @@ const markOf = (p) => p.mark || (p.name.match(/[A-Z]/g) || [p.name[0] || "?"]).s
 let uid = 0;
 
 
-const PROBED = "connect-llm-provider:probed";
-function probedInTab(p) {
-  try { return sessionStorage.getItem(PROBED) === `${p.id}|${p.model}`; } catch { return false; }
-}
-function markProbed(p) {
-  try { if (p) sessionStorage.setItem(PROBED, `${p.id}|${p.model}`); } catch {}
-}
 
 export class ConnectLlmProviderElement extends HTMLElement {
   static get observedAttributes() { return ["site-name", "simple"]; }
@@ -88,6 +81,8 @@ export class ConnectLlmProviderElement extends HTMLElement {
     this._reusing = false;
     this._test = null;
     this._models = {};
+    this._prices = {};
+    this._unchecked = {};
     this._limits = {};
     this._resets = {};   // how often each key's limit starts over, as the provider said
     this._confirmClear = false;
@@ -277,45 +272,68 @@ export class ConnectLlmProviderElement extends HTMLElement {
     this._applied(profile);
   }
 
-  _setModel(model, { quiet = false, probe = true } = {}) {
+  _setModel(model, { quiet = false } = {}) {
     const p = this._connectedProfile();
     if (!p || !model || model === p.model) return null;
     const next = this._store.upsert({ ...p, model }, { select: true });
     this._store.applyToTab(next);
     if (quiet) return next;
+    this._test = null;
     this._render();
     this._applied(next);
-    if (probe) this._runTest({ probe: true });
     return next;
   }
 
-  // Ask the model for one token. If it can't answer, try the provider's default, then the
-  // other listed models, at most three in all, and keep the first one that answers.
-  async _probe(p, prov) {
-    const tried = [];
-    let current = p;
-    for (let i = 0; i < 4 && current; i++) {
-      tried.push(current.model);
-      let r;
-      try {
-        r = await callModel(current, { messages: [{ role: "user", content: "Say OK." }], max_tokens: 1 }, { providers: this._providers });
-      } catch {
-        return { state: "bad", text: this.t("testUnreachable", { host: hostOf(current.router), name: prov?.name || current.name }) };
+  /**
+   * Find out which models answer this key, so the list shows only those. Each check asks a
+   * model for a few tokens. Models that answered in the last few hours, and busy ones, are
+   * skipped, so a page load usually sends nothing. The model in use goes first, then the
+   * provider's default, then free and cheap ones, until five work or ten were tried.
+   * If the model in use doesn't answer, the panel moves to one that did.
+   * `force` checks the model in use again; `more` looks for five more.
+   */
+  async _verify(p, prov, { force = false, more = false } = {}) {
+    if (this._verifying) return this._verifying;
+    const run = (async () => {
+      const router = p.router;
+      const prices = this._prices[p.id] || {};
+      const free = (m) => /(^|\/)free$|:free$/.test(m) || prices[m] === 0;
+      const rank = (m) => (m === p.model ? -3 : m === prov?.model ? -2 : free(m) ? -1 : 0);
+      const order = [...new Set([p.model, prov?.model, ...(this._models[p.id] || [])])]
+        .filter((m) => m && isChatModel(m) && !prov?.retiredModels?.includes(m))
+        .sort((a, b) => rank(a) - rank(b) || (prices[a] ?? Infinity) - (prices[b] ?? Infinity));
+      let working = order.filter((m) => modelWorks(router, m)).length;
+      const want = (more ? working : 0) + 5;
+      const statuses = [];
+      let checks = 0;
+      for (const m of order) {
+        if (working >= want || checks >= 10) break;
+        if (!(force && m === p.model) && (modelWorks(router, m) || modelBusyUntil(router, m))) continue;
+        checks++;
+        const r = await checkModel({ ...p, model: m }, { providers: this._providers });
+        if (this._connectedProfile()?.id !== p.id) return null;
+        if (r.reason === "unreachable") return { state: "bad", text: this.t("testUnreachable", { host: hostOf(router), name: prov?.name || p.name }) };
+        if (r.status === 401 || r.status === 403) return { state: "bad", text: this.t("testRefused", { name: prov?.name || p.name, status: r.status }) };
+        statuses.push(r.status);
+        if (r.ok) working++;
+        this._render();
       }
-      if (r.ok) {
-        return tried.length > 1
-          ? { state: "ok", notice: true, text: this.t("modelSwitched", { from: tried[0], to: current.model }) }
-          : { state: "ok", text: this.t("testOkModel", { model: current.model }) };
+      this._unchecked[p.id] = order.some((m) => !modelWorks(router, m) && !modelBusyUntil(router, m));
+      const cur = this._connectedProfile();
+      if (!modelWorks(router, cur.model)) {
+        const to = order.find((m) => modelWorks(router, m));
+        if (to) {
+          const next = this._setModel(to, { quiet: true });
+          if (next) this._applied(next);
+          return { state: "ok", notice: true, text: this.t("modelSwitched", { from: cur.model, to }) };
+        }
+        if (statuses.length && statuses.every((st) => st === 402)) return { state: "bad", text: this.t("modelNoCredit", { name: prov?.name || p.name }) };
+        return { state: "bad", text: this.t("modelNoneUsable", { model: cur.model }) };
       }
-      if (r.status === 401 || r.status === 403) return { state: "bad", text: this.t("testRefused", { name: prov?.name || current.name, status: r.status }) };
-      if (![429, 500, 502, 503, 504, 402, 404].includes(r.status)) return { state: "bad", text: this.t("modelFailed", { model: current.model, status: r.status }) };
-      const candidates = [prov?.model, ...(this._models[current.id] || [])].filter((m) => m && isChatModel(m) && !tried.includes(m) && !prov?.retiredModels?.includes(m) && !modelBusyUntil(current.router, m));
-      const next = candidates.find((m) => m === prov?.model) || candidates.find((m) => /(^|\/)free$|:free$/.test(m)) || candidates[0];
-      if (!next) break;
-      current = this._setModel(next, { quiet: true }) || null;
-      this._applied(current);
-    }
-    return { state: "bad", text: this.t("modelNoneUsable", { model: tried[0] }) };
+      return { state: "ok", text: force ? this.t("testOkModel", { model: cur.model }) : this.t("testOk") };
+    })();
+    this._verifying = run;
+    try { return await run; } finally { this._verifying = null; }
   }
 
   /**
@@ -323,6 +341,14 @@ export class ConnectLlmProviderElement extends HTMLElement {
    * of a single token. A model that can't answer right now (429, 503, 402, 404) is marked
    * busy, and the panel switches to the provider's default, or another listed model.
    */
+  async _moreModels() {
+    const p = this._connectedProfile();
+    if (!p) return;
+    const r = await this._verify(p, this._providerOf(p), { more: true });
+    if (r && (r.state === "bad" || r.notice)) this._test = r;
+    this._render();
+  }
+
   async _runTest({ probe = false } = {}) {
     let p = this._connectedProfile();
     if (!p) return;
@@ -335,22 +361,25 @@ export class ConnectLlmProviderElement extends HTMLElement {
     this._paintTest();
     const r = await testConnection(p.router, p.key, { headers: prov?.headers });
     if (this._connectedProfile()?.id !== p.id) return;
-    if (r.ok) {
-      this._test = { state: "ok", text: this.t("testOk") };
-      if (r.models.length) this._models[p.id] = r.models;
-      if (probe) {
-        this._test = await this._probe(p, prov);
-        markProbed(this._connectedProfile());
-      }
-    } else {
-      const vars = { name: prov?.name || p.name, status: r.status, host: hostOf(p.router) };
-      this._test = { state: "bad", text: this.t(r.reason === "refused" ? "testRefused" : r.reason === "http" ? "testHttp" : "testUnreachable", vars) };
-    }
     if (prov?.describeKey && !(p.id in this._limits)) {
       this._limits[p.id] = null;
       prov.describeKey({ key: p.key, router: p.router, fetch: globalThis.fetch.bind(globalThis) }).then((d) => {
         if (d?.limit) { this._limits[p.id] = d.limit; this._resets[p.id] = d.limitReset; this._render(); }
       }).catch(() => {});
+    }
+
+    if (r.ok) {
+      this._test = { state: "ok", text: this.t("testOk") };
+      if (r.models.length) this._models[p.id] = r.models;
+      if (r.prices) this._prices[p.id] = r.prices;
+      this._render();
+      const result = await this._verify(p, prov, { force: probe });
+      if (!result) return;
+      this._test = result;
+      this._render();
+    } else {
+      const vars = { name: prov?.name || p.name, status: r.status, host: hostOf(p.router) };
+      this._test = { state: "bad", text: this.t(r.reason === "refused" ? "testRefused" : r.reason === "http" ? "testHttp" : "testUnreachable", vars) };
     }
     this._render();
   }
@@ -376,8 +405,7 @@ export class ConnectLlmProviderElement extends HTMLElement {
     if (!this.isConnected) return;
     const focused = this._root.activeElement?.id;
     const on = this._connectedProfile();
-    // The simple panel has no Test button, so it checks the model once per tab instead.
-    if (on && this._tested !== on.id && !this._test) queueMicrotask(() => this._runTest({ probe: this._simple() && !probedInTab(on) }));
+    if (on && this._tested !== on.id && !this._test) queueMicrotask(() => this._runTest());
     const panel = h("div", { class: "panel", part: "panel" },
       this.hasAttribute("hide-header") ? null : this._head(),
       this._noticeBox(),
@@ -574,8 +602,9 @@ export class ConnectLlmProviderElement extends HTMLElement {
     // Models that answered 429 or 503 are left out until their wait is over; the one in use
     // stays, marked, so the visitor sees why it fails.
     const busyUntil = modelBusyUntil(p.router, p.model);
+    // Only models that answered this key are listed (and the one in use).
     const models = [...new Set([p.model, ...(this._models[p.id] || [])].filter(Boolean))]
-      .filter((m) => m === p.model || !modelBusyUntil(p.router, m));
+      .filter((m) => m === p.model || (modelWorks(p.router, m) && !modelBusyUntil(p.router, m))).sort();
     const next = nextModelReturn();
     clearTimeout(this._modelTimer);
     if (next) this._modelTimer = setTimeout(() => this._render(), Math.min(next - Date.now() + 500, 2 ** 31 - 1));
@@ -592,6 +621,9 @@ export class ConnectLlmProviderElement extends HTMLElement {
         h("span", { class: "sel" },
           h("select", { id: selId, onchange: (e) => this._setModel(e.target.value) }, models.map((m) => h("option", { value: m, text: m === p.model && busyUntil ? `${m} ${this.t("modelBusyTag")}` : m, selected: m === p.model }))),
           icon("more"))),
+      this._verifying && !this._simple() ? h("p", { class: "note", text: this.t("checkingModels") }) : null,
+      !this._verifying && this._unchecked[p.id] && !this._simple()
+        ? h("button", { type: "button", class: "link", id: `${this._id}-more-models`, text: this.t("moreModels"), onclick: () => this._moreModels() }) : null,
       busyUntil ? h("p", { class: "why", role: "status", text: this.t("modelBusy", { model: p.model, name: prov?.name || p.name, minutes: Math.max(1, Math.ceil((busyUntil - Date.now()) / 60000)) }) }) : null,
       h("div", { class: "row" },
         this._simple() ? null : h("button", { type: "button", id: `${this._id}-test`, text: this.t("test"), onclick: () => this._runTest({ probe: true }) }),

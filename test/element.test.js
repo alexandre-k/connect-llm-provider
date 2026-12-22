@@ -316,14 +316,42 @@ describe("<connect-llm-provider>", () => {
       return model === "alibaba/qwen3.8-flash" ? new Response("{}", { status: 502 }) : new Response(JSON.stringify({ choices: [] }), { status: 200 });
     };
     const el = mount();
-    await tick(10);
-    expect(createStore().active().model).toBe("alibaba/qwen3.8-flash");
-    expect([...byId(el, "model").options].map((o) => o.value)).toEqual(["alibaba/qwen3.8-flash", "meta/llama-4"]);
-    byId(el, "test").click();
     await tick(20);
+    // The picture model went back to the default, which answered 502, so the panel moved on.
     expect(asked).toEqual(["alibaba/qwen3.8-flash", "meta/llama-4"]);
     expect(createStore().active().model).toBe("meta/llama-4");
+    expect([...byId(el, "model").options].map((o) => o.value)).toEqual(["meta/llama-4"]);
     clearModelBusy("https://api.otari.ai/api/v1", "alibaba/qwen3.8-flash");
+  });
+
+  test("only models that answered are listed; no credit says so; paused models are left out; Find more models", async () => {
+    connectOtari();
+    const ids = Array.from({ length: 14 }, (_, i) => `m/${String(i).padStart(2, "0")}`);
+    let credit = false;
+    const asked = [];
+    globalThis.fetch = async (url, init) => {
+      if (String(url).endsWith("/models")) return new Response(JSON.stringify({ data: [{ id: "alibaba/qwen3.8-flash" }, { id: "p/paused", available: false }, ...ids.map((id) => ({ id }))] }), { status: 200 });
+      if (!init?.body) return new Response("{}", { status: 200 });
+      asked.push(JSON.parse(init.body).model);
+      return credit ? new Response(JSON.stringify({ choices: [] }), { status: 200 }) : new Response("{}", { status: 402 });
+    };
+    const el = mount();
+    await tick(30);
+    expect(asked.length).toBe(10);
+    expect(asked.includes("p/paused")).toBe(false);
+    expect(byId(el, "result").textContent).toContain("no credit");
+    expect([...byId(el, "model").options].map((o) => o.value)).toEqual(["alibaba/qwen3.8-flash"]);
+    // With credit, five that answer are found and listed; more on request.
+    localStorage.removeItem("connect-llm-provider:busy-models");
+    credit = true;
+    asked.length = 0;
+    byId(el, "test").click();
+    await tick(30);
+    expect(asked.length).toBe(5);
+    expect([...byId(el, "model").options].length).toBe(5);
+    byId(el, "more-models").click();
+    await tick(30);
+    expect([...byId(el, "model").options].length).toBe(10);
   });
 
   test("a key saved with OpenRouter's old default model moves to openrouter/free", async () => {
@@ -348,14 +376,17 @@ describe("<connect-llm-provider>", () => {
         : new Response(JSON.stringify({ choices: [{ message: { content: "OK" } }] }), { status: 200 });
     };
     const el = mount();
-    await tick(10);
-    byId(el, "test").click();
     await tick(20);
-    expect(asked).toEqual(["alibaba/qwen3.8-flash", "meta/llama-4:free"]);
+    expect(asked).toEqual(["alibaba/qwen3.8-flash", "meta/llama-4:free", "x/other"]);
     expect(createStore().active().model).toBe("meta/llama-4:free");
     expect(byId(el, "result").textContent).toContain("now uses meta/llama-4:free");
     const options = () => [...byId(el, "model").options].map((o) => o.textContent);
-    expect(options().includes("alibaba/qwen3.8-flash")).toBe(false);
+    expect(options()).toEqual(["meta/llama-4:free", "x/other"]);
+    // Test connection checks the model in use again; nothing else.
+    byId(el, "test").click();
+    await tick(20);
+    expect(asked.slice(3)).toEqual(["meta/llama-4:free"]);
+    expect(byId(el, "result").textContent).toContain("meta/llama-4:free answered");
     clearModelBusy("https://api.otari.ai/api/v1", "alibaba/qwen3.8-flash");
   });
 

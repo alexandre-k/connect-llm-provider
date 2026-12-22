@@ -6,4 +6,4 @@ export { keyProvider, openai, anthropic, gemini, xai, deepseek, fireworks, cereb
 export { KEY_EXPIRATIONS, availability, checkAddress, checkSavedKey, connectWithKey, finishSignIn, hasPendingSignIn, isChatModel, keyLabelFor, keyOptionsFor, revokeKey, savedKeyFor, signInHost, startPopup, startRedirect, startSignIn, testConnection } from "./connect.js";
 export { specChecks } from "./spec.js";
 export { STRINGS, fill, messageFor } from "./strings.js";
-export { callModel, reportModelResult, markModelBusy, clearModelBusy, modelBusyUntil, nextModelReturn, retryAfterMs, onModelStatus, MODEL_STATUS_EVENT } from "./models.js";
+export { callModel, checkModel, markModelWorks, modelWorks, reportModelResult, markModelBusy, clearModelBusy, modelBusyUntil, nextModelReturn, retryAfterMs, onModelStatus, MODEL_STATUS_EVENT } from "./models.js";

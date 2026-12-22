@@ -725,8 +725,20 @@ export async function testConnection(router, key = "", { fetch: fetchFn = global
   let body = null;
   try { body = await r.json(); } catch {}
   const list = Array.isArray(body?.data) ? body.data : Array.isArray(body?.models) ? body.models : [];
-  const models = list.filter(isChatModel).map((m) => (typeof m === "string" ? m : m?.id || m?.name || "")).filter(Boolean).map((m) => m.replace(/^models\//, ""));
-  return { ok: true, status: r.status, ms, models: [...new Set(models)].sort() };
+  // A model the provider marks unavailable (NanoGPT's paused ones: available false) is left out.
+  const usable = list.filter((m) => isChatModel(m) && m?.available !== false);
+  const idOf = (m) => (typeof m === "string" ? m : m?.id || m?.name || "").replace(/^models\//, "");
+  const models = [...new Set(usable.map(idOf).filter(Boolean))].sort();
+  // What a check needs to try free and cheap models first: the price per million tokens
+  // where the list gives one (OpenRouter's and NanoGPT's do).
+  const prices = {};
+  for (const m of usable) {
+    const id = idOf(m);
+    const pr = m?.pricing;
+    const total = pr ? Number(pr.prompt || 0) + Number(pr.completion || 0) : NaN;
+    if (id && Number.isFinite(total)) prices[id] = total;
+  }
+  return { ok: true, status: r.status, ms, models, prices };
 }
 
 /**
