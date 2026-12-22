@@ -60,6 +60,9 @@ const WINDOW_NOTE_LIFETIME_MS = 35 * 60 * 1000;
 
 /** Whether a provider's sign-in can run on this page, and why not. */
 export function availability(provider) {
+  // A pasted key needs no sign-in window, but a provider that refuses web pages can only
+  // be used through the site's relay.
+  if (provider.kind === "key") return provider.browser === false && !provider.relayed ? { ok: false, reason: "server_only" } : { ok: true };
   if (provider.kind === "redirect") return redirectSignInAvailability();
   if (typeof globalThis.open !== "function") return { ok: false, reason: "no_popup" };
   return { ok: true };
@@ -689,9 +692,9 @@ export function checkAddress(value, { key = "" } = {}) {
  * @param {{fetch?: typeof fetch, timeoutMs?: number}} [opts]
  * @returns {Promise<{ok: boolean, status?: number, ms?: number, models: string[], reason?: "refused"|"unreachable"|"http"}>}
  */
-export async function testConnection(router, key = "", { fetch: fetchFn = globalThis.fetch?.bind(globalThis), timeoutMs = 15000 } = {}) {
+export async function testConnection(router, key = "", { fetch: fetchFn = globalThis.fetch?.bind(globalThis), timeoutMs = 15000, headers: extra = {} } = {}) {
   const t0 = performance.now();
-  const headers = key ? { Authorization: `Bearer ${key}` } : {};
+  const headers = { ...extra, ...(key ? { Authorization: `Bearer ${key}` } : {}) };
   let r;
   try {
     r = await fetchFn(`${router.replace(/\/+$/, "")}/models`, { headers, cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(timeoutMs) });
@@ -708,4 +711,28 @@ export async function testConnection(router, key = "", { fetch: fetchFn = global
   const list = Array.isArray(body?.data) ? body.data : Array.isArray(body?.models) ? body.models : [];
   const models = list.map((m) => (typeof m === "string" ? m : m?.id || m?.name || "")).filter(Boolean).map((m) => m.replace(/^models\//, ""));
   return { ok: true, status: r.status, ms, models: [...new Set(models)].sort() };
+}
+
+/**
+ * Save a key the visitor pasted for a `keyProvider`, once the provider has accepted it.
+ * The key is checked against the provider's model list first, so a mistyped or revoked
+ * key, or a provider that refuses this page, is never saved.
+ * @returns {Promise<{providerId: string, status: "connected", profile: object, models: string[]} | {providerId: string, status: "error", code: string, httpStatus?: number}>}
+ */
+export async function connectWithKey(provider, key, { store = createStore(), fetch: fetchFn } = {}) {
+  const k = String(key || "").trim();
+  if (!k || /\s/.test(k)) return { providerId: provider.id, status: "error", code: "key_empty" };
+  if (provider.keyPrefix && !k.startsWith(provider.keyPrefix)) return { providerId: provider.id, status: "error", code: "key_prefix" };
+  if (!availability(provider).ok) return { providerId: provider.id, status: "error", code: "server_only" };
+  const r = await testConnection(provider.router, k, { headers: provider.headers, ...(fetchFn ? { fetch: fetchFn } : {}) });
+  if (!r.ok) return { providerId: provider.id, status: "error", code: r.reason === "refused" ? "key_refused" : r.reason === "http" ? "key_http" : "key_unreachable", httpStatus: r.status };
+  let profile;
+  try {
+    profile = store.upsert({ name: provider.name, provider: provider.id, key: k, router: provider.router, model: provider.model }, { select: true });
+    store.applyToTab(profile);
+  } catch {
+    return { providerId: provider.id, status: "error", code: "save_failed" };
+  }
+  if (!profile) return { providerId: provider.id, status: "error", code: "save_failed" };
+  return { providerId: provider.id, status: "connected", profile, models: r.models };
 }

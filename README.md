@@ -10,7 +10,9 @@ they picked.
 
 - **Built-in providers**: Otari by Mozilla.ai (US and EU accounts), OpenRouter, and the
   Packetwraith Pay credits wallet. **Optional**, off unless you add them: NanoGPT, Poe,
-  Hugging Face Inference Providers and Pollinations (see [More providers](#more-providers-optional)).
+  Hugging Face Inference Providers and Pollinations (see [More providers](#more-providers-optional)),
+  and ten providers that take a pasted key: OpenAI, Anthropic, Google Gemini, xAI, DeepSeek,
+  Mistral, Groq, Together AI, Fireworks AI and Cerebras (see [Providers that take a pasted key](#providers-that-take-a-pasted-key)).
   Add your own in a few lines with `pkceProvider()` (OAuth 2.0 + PKCE) or `popupProvider()`
   (popup + postMessage).
 - **Errors handled for you**: every way a sign-in can stop (denied, cancelled, pop-up
@@ -22,7 +24,11 @@ they picked.
   see below.
 - **No dependencies, no build step.** Plain ES modules, a custom element with Shadow DOM,
   no `innerHTML` (works under Trusted Types) and a constructed stylesheet (works under
-  `style-src 'self'`). Translatable, light and dark themes.
+  `style-src 'self'`). Translatable, light and dark themes, `::part()` hooks.
+- **Works in any framework**: React, Vue, Svelte and Angular, or none. See [Frameworks](#frameworks)
+  and the runnable apps in `examples/`.
+- **Sources**: [docs/references.md](docs/references.md) lists the RFCs, specs and provider
+  docs each feature follows, and what each provider supports and doesn't.
 - **Works with the agentic-web / nsDeploy browser runtime**: it saves setups where that
   runtime reads them (`nsweb-byok-profiles-v1`), so no glue code is needed.
 
@@ -62,12 +68,13 @@ npm install connect-llm-provider
 Where you call the model:
 
 ```js
-import { createStore } from "connect-llm-provider/headless";
+import { createStore, headersFor } from "connect-llm-provider/headless";
 const setup = createStore().active(); // { key, router, model }, or null when not connected
 if (!setup) throw new Error("Choose an AI first"); // the spec asks for a clear message
 await fetch(`${setup.router}/chat/completions`, {
   method: "POST",
-  headers: { Authorization: `Bearer ${setup.key}`, "Content-Type": "application/json" },
+  // Bearer key and JSON, plus any header the provider needs from a browser (Anthropic's).
+  headers: headersFor(setup, providers),
   body: JSON.stringify({ model: setup.model, messages }),
 });
 ```
@@ -178,7 +185,7 @@ The package's own tests run with `bun test` (happy-dom), with no network.
 
 ### Try it in your browser
 
-The demo runs every provider's real sign-in, against the package's own source, with no
+The demo runs every provider: the real sign-ins, and the paste-a-key tiles, against the package's own source, with no
 build step. From the repository folder:
 
 ```sh
@@ -202,6 +209,10 @@ key.
   `http://localhost:8000/demo/` or `http://127.0.0.1:8000/demo/`. Both are secure contexts.
   A provider may accept only one of them (OpenRouter documents `http://localhost` callbacks
   on any port); if a sign-in is refused, try the other.
+- **OpenAI, Anthropic, Gemini, xAI, DeepSeek, Fireworks AI and Cerebras** take a key you
+  paste; "Check and save key" checks it with the provider first. Mistral, Groq and Together
+  AI show as unavailable, since the demo has no relay.
+- Light and Dark above the panel switch its `theme` attribute.
 - Stay on the address you started with: keys and saved IDs are kept in `localStorage` for
   that exact origin, so `localhost` and `127.0.0.1` don't share them.
 - Remove (in the panel's saved list) forgets the key in this browser. Each key is a real
@@ -219,12 +230,14 @@ debugging.
 | `reload` | Reload the page after a setup is applied (unless a `llm-apply` listener calls `preventDefault()`). |
 | `theme` | `light`, `dark` or `auto`. By default it follows the page's `color-scheme`. |
 | `hide-header`, `hide-saved`, `hide-footer` | Leave out the title and status, the saved list, or the privacy line. |
+| `bare` | Drop the panel's own border, padding and shadow, to sit inside a card of your own. |
 | `no-auto-finish` | Don't finish a pending sign-in in `connectedCallback` (you call `finishSignIn` yourself). |
 
 ### Slots
 
-`before-account` and `after-account` put your own cards above and below the sign-in card,
-for example other ways to connect that your site shows as disabled.
+`before-providers` and `after-providers` put your own cards above and below the provider
+list, for example another way to connect that your site shows as "Coming soon". The older
+names `before-account` and `after-account` still work.
 
 ### Properties
 
@@ -240,10 +253,83 @@ and `"region.<id>"`).
 
 ### Theming
 
-Set any of these on the element: `--llm-bg`, `--llm-surface`, `--llm-surface-2`,
-`--llm-hover`, `--llm-ink`, `--llm-muted`, `--llm-line`, `--llm-line-strong`,
-`--llm-accent`, `--llm-accent-hover`, `--llm-on-accent`, `--llm-ok`, `--llm-warn`,
-`--llm-bad`, `--llm-radius`, `--llm-font`, `--llm-font-display`, `--llm-font-mono`.
+The look follows the design in `design/` (`code.html` and `screen.png`). The panel lives in
+a shadow root, so no page or framework CSS reaches it by accident, and none of its CSS leaks
+out. Style it three ways:
+
+1. **`theme`**: `light`, `dark` or `auto` (follows the system). Without it, the page's
+   `color-scheme` decides. Add `bare` to drop the panel's own border, padding and shadow,
+   for when you put it in a card of your own.
+2. **Custom properties**, set on the element: `--llm-bg`, `--llm-surface`,
+   `--llm-surface-2`, `--llm-hover`, `--llm-ink`, `--llm-muted`, `--llm-line`,
+   `--llm-line-strong`, `--llm-accent`, `--llm-accent-hover`, `--llm-on-accent`, `--llm-ok`,
+   `--llm-ok-bg`, `--llm-ok-ink`, `--llm-warn`, `--llm-warn-bg`, `--llm-bad`, `--llm-bad-bg`,
+   `--llm-bad-ink`, `--llm-on-bad`, `--llm-radius`, `--llm-shadow`, `--llm-font`,
+   `--llm-font-display`, `--llm-font-mono`. The defaults use the design's fonts (Commissioner,
+   Albert Sans, Spline Sans Mono) when the page loads them, and system fonts otherwise.
+3. **`::part()`** for anything else: `panel`, `header`, `status`, `notice`,
+   `provider-tile`, `connect-button`, `key-field`, `limit-fields`, `connected-details`,
+   `saved-list`, `footer`.
+
+```css
+/* A brand theme, e.g. with your framework's tokens */
+connect-llm-provider {
+  --llm-accent: #6b21a8;
+  --llm-accent-hover: #581c87;
+  --llm-radius: 20px;
+  --llm-font: var(--font-sans); /* Tailwind, Bootstrap, your own variable… */
+}
+connect-llm-provider::part(connect-button) { text-transform: uppercase; letter-spacing: .04em; }
+```
+
+### Frameworks
+
+The panel is a standard custom element, so every framework can use it. Four things matter
+in each of them:
+
+- Run `finishSignIn({ providers })` **before the app renders**, on every load. The provider
+  sends the visitor back to the page that started the sign-in; in the sign-in window this
+  call hands the code to the tab that opened it and closes the window.
+- Set `providers` (and `store`) as **properties**, not attributes.
+- Add `no-auto-finish`, since you ran `finishSignIn()` yourself, and pass its result to
+  `showResult(result, { apply: false })`.
+- Listen to `llm-apply`, `llm-signin`, `llm-disconnect` and `llm-remove`, and call
+  `preventDefault()` on `llm-apply` if you re-render instead of reloading.
+
+Runnable Vite apps for React, Vue and Svelte are in [examples/](examples/). In short:
+
+```jsx
+// React 19
+const ref = useRef(null);
+useEffect(() => { ref.current.providers = providers; }, []);
+return <connect-llm-provider ref={ref} site-name="My Site" no-auto-finish="" />;
+```
+
+```vue
+<!-- Vue 3: vite.config.js sets compilerOptions.isCustomElement for connect-llm-provider -->
+<connect-llm-provider site-name="My Site" no-auto-finish :providers.prop="providers" @llm-apply="changed" />
+```
+
+```svelte
+<!-- Svelte 5 -->
+<connect-llm-provider bind:this={panel} site-name="My Site" no-auto-finish></connect-llm-provider>
+<!-- onMount(() => { panel.providers = providers; }) -->
+```
+
+```ts
+// Angular: add CUSTOM_ELEMENTS_SCHEMA to the component, and in main.ts
+// await finishSignIn({ providers }) before bootstrapApplication(AppComponent).
+@Component({ selector: "app-ai", standalone: true, schemas: [CUSTOM_ELEMENTS_SCHEMA],
+  template: `<connect-llm-provider #panel site-name="My Site" no-auto-finish></connect-llm-provider>` })
+export class AiComponent implements AfterViewInit {
+  @ViewChild("panel") panel!: ElementRef;
+  ngAfterViewInit() { this.panel.nativeElement.providers = providers; }
+}
+```
+
+The element and its helpers only run in the browser. With server rendering (Next.js,
+Nuxt, SvelteKit, Angular SSR), import and call them on the client only, for example in a
+`"use client"` component's effect, `onMounted` or `afterNextRender`.
 
 ## Providers
 
@@ -318,6 +404,44 @@ Sources (December 2026): [NanoGPT OAuth PKCE](https://docs.nano-gpt.com/api-refe
 [Sign in with Poe](https://creator.poe.com/docs/external-applications/sign-in-with-poe),
 [Hugging Face OAuth](https://huggingface.co/docs/hub/oauth),
 [Pollinations BYOP](https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_POLLEN.md).
+
+## Providers that take a pasted key
+
+Some popular providers have no sign-in a website can use, so the visitor makes an API key
+on the provider's site and pastes it into the panel. The panel checks the key with the
+provider (`GET /models`) before it saves it, so a mistyped key, a revoked one or a provider
+that refuses this page is never saved. None of them is on by default.
+
+```js
+import { openai, anthropic, gemini, xai, groq, keyProviders } from "connect-llm-provider/key-providers";
+
+panel.providers = [otari(), openrouter(), openai(), anthropic(), gemini(), xai()];
+// keyProviders() gives all ten. groq({ relay: "https://example.org/api/groq" }) uses your relay.
+```
+
+| Provider | From a web page | Default model |
+|---|---|---|
+| OpenAI | Yes | `gpt-5-mini` |
+| Anthropic | Yes, with the browser header the package sends | `claude-haiku-4-5-20251001` |
+| Google Gemini | Not documented; works without extra headers per user reports | `gemini-2.5-flash` |
+| xAI | Yes, per a user report | `grok-3-mini` |
+| DeepSeek | Not documented | `deepseek-chat` |
+| Fireworks AI | Not documented | `accounts/fireworks/models/llama-v3p1-8b-instruct` |
+| Cerebras | Not documented | `llama3.1-8b` |
+| Mistral | No: needs `relay` | `mistral-small-latest` |
+| Groq | No: needs `relay` | `llama-3.1-8b-instant` |
+| Together AI | No: needs `relay` | `meta-llama/Llama-3.3-70B-Instruct-Turbo` |
+
+Mistral, Groq and Together AI refuse requests from web pages, so their tiles show as
+unavailable unless you pass `relay`: your own server route that forwards requests to the
+provider. A relay sees the visitor's key, so tell your visitors. None of the "from a web
+page" answers was tested from this repository; [docs/references.md](docs/references.md) links
+each source. Pick each default model yourself: the connection test lists what the key can
+use, and the visitor can switch.
+
+A pasted key is an account key with whatever limits the visitor set on it at the provider.
+Prefer the OAuth providers when they fit: they make a key just for your site, often with a
+spending limit and an expiry.
 
 ### Checked and not added
 

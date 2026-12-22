@@ -83,7 +83,37 @@ export interface PopupProvider extends ProviderBase {
   url(ctx: { siteOrigin: string }): string;
   accept(data: unknown): string | null;
 }
-export type Provider = RedirectProvider | PopupProvider;
+/** A provider with no sign-in for websites: the visitor pastes a key, checked on `router`/models first. */
+export interface KeyProvider extends Omit<ProviderBase, "lifetimeMs"> {
+  kind: "key";
+  /** Where the visitor makes a key. */
+  keyUrl: string;
+  /** Extra request headers the provider needs from a browser. Use headersFor() when you call the model. */
+  headers: Record<string, string>;
+  /** true: accepts requests from web pages; false: refuses them (needs `relay`); null: not checked. */
+  browser: boolean | null;
+  /** true when `router` is the site's own relay. */
+  relayed: boolean;
+}
+export type Provider = RedirectProvider | PopupProvider | KeyProvider;
+type KeyProviderOpts = { model?: string; /** The site's own server that forwards to the provider. It sees the key. */ relay?: string };
+export function keyProvider(cfg: Partial<KeyProvider> & Pick<KeyProvider, "id" | "name" | "router" | "model" | "keyUrl"> & { relay?: string }): KeyProvider;
+export function openai(opts?: KeyProviderOpts): KeyProvider;
+export function anthropic(opts?: KeyProviderOpts): KeyProvider;
+export function gemini(opts?: KeyProviderOpts): KeyProvider;
+export function xai(opts?: KeyProviderOpts): KeyProvider;
+export function deepseek(opts?: KeyProviderOpts): KeyProvider;
+export function mistral(opts?: KeyProviderOpts): KeyProvider;
+export function groq(opts?: KeyProviderOpts): KeyProvider;
+export function together(opts?: KeyProviderOpts): KeyProvider;
+export function fireworks(opts?: KeyProviderOpts): KeyProvider;
+export function cerebras(opts?: KeyProviderOpts): KeyProvider;
+export function keyProviders(): KeyProvider[];
+/** Authorization, Content-Type and any header the setup's provider needs from a browser. */
+export function headersFor(setup: { key?: string; router?: string } | null, providers?: Provider[]): Record<string, string>;
+/** Check a pasted key against the provider, then save it. Nothing is saved unless the provider accepts it. */
+export function connectWithKey(provider: KeyProvider, key: string, opts?: { store?: Store; fetch?: typeof fetch }):
+  Promise<{ providerId: string; status: "connected"; profile: Profile; models: string[] } | { providerId: string; status: "error"; code: "key_empty" | "key_prefix" | "server_only" | "key_refused" | "key_http" | "key_unreachable" | "save_failed"; httpStatus?: number }>;
 
 export function pkceProvider(cfg: Partial<RedirectProvider> & Pick<RedirectProvider, "id" | "name" | "router" | "model" | "authorize" | "exchange">): RedirectProvider;
 export function popupProvider(cfg: Partial<PopupProvider> & Pick<PopupProvider, "id" | "name" | "router" | "model" | "origin" | "url" | "accept">): PopupProvider;
@@ -131,7 +161,7 @@ export interface SignIn {
   reopen(): boolean;
   cancel(): void;
 }
-export function availability(provider: Provider): { ok: boolean; reason?: "insecure" | "framed" | "no_popup" };
+export function availability(provider: Provider): { ok: boolean; reason?: "insecure" | "framed" | "no_popup" | "server_only" };
 /**
  * Start a sign-in from a click: opens the provider in a new tab (or a small window).
  * By default a key this browser already holds for the provider (and region) is checked and
@@ -163,7 +193,7 @@ export function startPopup(provider: PopupProvider, opts?: { store?: Store }): P
 export function checkAddress(value: string, opts?: { key?: string }):
   | { ok: true; url: string }
   | { ok: false; reason: "empty" | "invalid" | "scheme" | "mixed" | "key-in-url" };
-export function testConnection(router: string, key?: string, opts?: { fetch?: typeof fetch; timeoutMs?: number }):
+export function testConnection(router: string, key?: string, opts?: { fetch?: typeof fetch; timeoutMs?: number; headers?: Record<string, string> }):
   Promise<{ ok: boolean; status?: number; ms?: number; models: string[]; reason?: "refused" | "unreachable" | "http" }>;
 
 export interface SpecCheck {
