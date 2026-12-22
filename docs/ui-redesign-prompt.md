@@ -83,7 +83,7 @@ The component's parts and states (design each one):
   "Keep them"), not a browser dialog. Empty state: "No saved setups yet."
 - Footer: one privacy line ("Keys stay in this browser and go only to the service you
   pick.").
-- Optional host cards in the slots, for example a greyed "Built-in helper — coming soon"
+- Optional host cards in the slots, for example a greyed "Built-in helper: coming soon"
   card, to show how host content sits next to the component's own.
 
 Show these frames: first visit (nothing saved), limits being picked, waiting for the
