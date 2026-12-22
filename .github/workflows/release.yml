@@ -1,0 +1,66 @@
+name: release
+# Creates the GitHub release for a new version by itself. When a push to master changes
+# the version in package.json, and no tag v<version> exists yet, it tags that commit and
+# publishes a release with notes GitHub writes from the merged pull requests. You can also
+# run it by hand from the Actions tab.
+#
+# A release that a workflow creates with GITHUB_TOKEN does not start other workflows, so
+# publish.yml does not run on it by itself. To publish to npm right after the release, set
+# the repository variable PUBLISH_AFTER_RELEASE to "true" (Settings > Secrets and
+# variables > Actions > Variables): this workflow then starts publish.yml for the same
+# version, which still waits for its own approvals.
+on:
+  push:
+    branches: [master]
+    paths: [package.json]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # create the tag and the release
+      actions: write    # start publish.yml, when PUBLISH_AFTER_RELEASE is "true"
+    steps:
+      - uses: actions/checkout@v6
+      - name: Read the version
+        id: v
+        run: |
+          version=$(node -p "require('./package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+      - name: Check whether it is already released
+        id: exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "Tag $TAG already exists: nothing to release."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: oven-sh/setup-bun@v2
+        if: steps.exists.outputs.exists == 'false'
+      - name: Test
+        if: steps.exists.outputs.exists == 'false'
+        run: bun install && bun test
+      - name: Create the release
+        if: steps.exists.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+          echo "::notice::Released $TAG"
+      - name: Start publish.yml
+        if: steps.exists.outputs.exists == 'false' && vars.PUBLISH_AFTER_RELEASE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: gh workflow run publish.yml --ref "$TAG" -f dry_run=false

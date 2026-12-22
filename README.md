@@ -362,6 +362,19 @@ From the Actions tab you can also run the workflow by hand; "dry run" (on by def
 shows what would be staged. npm asks that a new trusted publisher be used within 2 days,
 or set it up again. Staging needs npm 11.15.0 or later, which the workflow installs.
 
+### Releases made by a workflow
+
+`.github/workflows/release.yml` creates the GitHub release for you. When a push to `master`
+changes `version` in `package.json` and there is no tag `v<version>` yet, it runs the tests,
+tags that commit and publishes a release with notes GitHub writes from the merged pull
+requests. You can also run it by hand from the Actions tab.
+
+A release that a workflow creates doesn't start other workflows, so `publish.yml` doesn't
+run on it by itself. To publish right after the release, set the repository variable
+`PUBLISH_AFTER_RELEASE` to `true` (Settings > Secrets and variables > Actions > Variables).
+The release workflow then starts `publish.yml` for the new tag, which still waits for the
+approvals set up above.
+
 ## License
 
 Apache-2.0. The Otari and OpenRouter sign-ins follow the agentic-web / nsDeploy browser
