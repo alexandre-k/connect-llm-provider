@@ -49,8 +49,11 @@ describe("<connect-llm-provider>", () => {
     const tiles = $$(el, ".tile");
     expect(tiles.map((t) => t.querySelector(".n").textContent)).toEqual(["Otari", "OpenRouter", "Packetwraith Pay"]);
     expect(tiles[0].querySelector(".by").textContent).toBe("by Mozilla.ai");
-    expect(tiles[0].querySelector(".mark").textContent).toBe("O");
-    expect(tiles[1].querySelector(".mark").textContent).toBe("OR");
+    // Each provider's own website icon, with its initials when the icon can't load.
+    expect(tiles[1].querySelector(".mark img").getAttribute("src")).toBe("https://openrouter.ai/favicon.ico");
+    expect(tiles[1].querySelector(".mark img").getAttribute("referrerpolicy")).toBe("no-referrer");
+    tiles[1].querySelector(".mark img").dispatchEvent(new Event("error"));
+    expect($$(el, ".tile")[1].querySelector(".mark").textContent).toBe("OR");
     expect(byId(el, "go-otari").textContent).toBe("Connect");
     expect(byId(el, "go-otari").getAttribute("aria-label")).toBe("Connect to Otari");
     expect(tiles[2].querySelector(".fact").textContent).toContain("Opens in a small window.");
@@ -59,6 +62,16 @@ describe("<connect-llm-provider>", () => {
     expect(byId(el, "r-otari-eu").getAttribute("aria-pressed")).toBe("true");
     const src = await Bun.file(new URL("../src/element.js", import.meta.url)).text();
     expect(src.includes(".innerHTML")).toBe(false);
+  });
+
+  test("no-icons shows initials; providers whose brand rules ask for permission have no icon", () => {
+    const el = mount({ "no-icons": "" });
+    expect($$(el, ".tile")[0].querySelector(".mark").textContent).toBe("O");
+    expect($(el, ".mark img")).toBe(null);
+    const el2 = mount();
+    el2.providers = [openai(), keyProvider({ id: "x", name: "Acme AI", router: "https://api.acme.ai/v1", model: "m", keyUrl: "https://acme.ai/keys", icon: "https://acme.ai/i.png" })];
+    expect($$(el2, ".tile")[0].querySelector(".mark").textContent).toBe("OA");
+    expect($$(el2, ".tile")[1].querySelector(".mark img").getAttribute("src")).toBe("https://acme.ai/i.png");
   });
 
   test("no own-model or built-in choices: OAuth sign-in only", () => {

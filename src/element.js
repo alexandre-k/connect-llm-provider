@@ -62,7 +62,7 @@ let uid = 0;
 
 // Spec: Custom Elements (autonomous custom element)
 export class ConnectLlmProviderElement extends HTMLElement {
-  static get observedAttributes() { return ["site-name", "simple", "encryption", "hide-header", "hide-saved", "hide-footer"]; }
+  static get observedAttributes() { return ["site-name", "simple", "no-icons", "encryption", "hide-header", "hide-saved", "hide-footer"]; }
 
   constructor() {
     super();
@@ -404,6 +404,20 @@ export class ConnectLlmProviderElement extends HTMLElement {
 
   // ── rendering ───────────────────────────────────────────────────────────────
 
+  // The provider's own website icon, loaded from its site, or its initials when it has none,
+  // the icon can't load, or the page sets no-icons. No referrer is sent with the request.
+  _mark(p) {
+    const initials = () => h("span", { class: "mark", "aria-hidden": "true", text: markOf(p) });
+    if (!p.icon || this.hasAttribute("no-icons") || this._iconFailed?.has(p.icon)) return initials();
+    const img = h("img", { src: p.icon, alt: "", width: "24", height: "24", decoding: "async", referrerpolicy: "no-referrer" });
+    const box = h("span", { class: "mark icon", "aria-hidden": "true" }, img);
+    img.addEventListener("error", () => {
+      (this._iconFailed ||= new Set()).add(p.icon);
+      box.replaceWith(initials());
+    }, { once: true });
+    return box;
+  }
+
   _render() {
     if (!this.isConnected) return;
     const focused = this._root.activeElement?.id;
@@ -504,7 +518,7 @@ export class ConnectLlmProviderElement extends HTMLElement {
     }
     return h("li", { class: `tile${on ? " on" : ""}${busy ? " busy" : ""}${av.ok ? "" : " off"}`, part: "provider-tile", "data-provider": p.id },
       h("div", { class: "r1" },
-        h("div", { class: "who" }, h("span", { class: "mark", "aria-hidden": "true", text: markOf(p) }),
+        h("div", { class: "who" }, this._mark(p),
           h("div", { class: "nm" },
             h("h3", { class: "n" }, h("span", { text: p.name }), on ? h("span", { class: "badge ok", text: this.t("connected") }) : null),
             by ? h("p", { class: "by", text: by }) : null,

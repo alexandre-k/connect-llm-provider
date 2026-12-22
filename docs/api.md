@@ -36,6 +36,7 @@ is the class itself, if you want to extend it.
 | `bare` | Boolean | Drops the panel's own border, padding and shadow, to sit inside a card of yours. |
 | `simple` | Boolean | The fewest words, for the least technical visitors. A saved key is used behind a plain Connect. Left out: the notes about saved keys, Replace key, the Disconnect note, the providers' own notes, the key's expiry date, the Test connection button, Find more models, the "Connection is working." line and the whole "Saved in this browser" list (Connect still uses a saved key). A line shows only when the panel switched models or something failed. Encryption is left out too, even with `encryption` set: no form, and no note about a locked key. If saved keys on the site are already encrypted and locked, Connect ignores them and signs in again, and that new key stays in the tab until the keys are unlocked on a full panel. |
 | `encryption` | Boolean | Offers the visitor to encrypt their saved keys with a passphrase. The form also shows whenever encryption is already on. |
+| `no-icons` | Boolean | Shows each provider's initials instead of its website icon, so the page loads no image from the providers' sites. |
 | `hide-header` | Boolean | Leaves out the title and the status line. |
 | `hide-saved` | Boolean | Leaves out the list of setups saved in this browser. |
 | `hide-footer` | Boolean | Leaves out the privacy line. |
@@ -230,9 +231,14 @@ address that forwards to the provider; it sees the key.
 
 | Function | For |
 |---|---|
-| `pkceProvider(cfg)` | OAuth 2.0 with PKCE. `cfg`: `id`, `name`, `router`, `model`, `authorize(ctx)` (returns the sign-in URL), `exchange(ctx)` (swaps the code for a key), and optionally `by`, `fact`, `site`, `keyPrefix`, `manageUrl`, `clientId`, `regions`, `keyOptions`, `checkReply`, `checkKey`, `describeKey`, `revokeKey`, `retiredModels`, `lifetimeMs`. |
-| `popupProvider(cfg)` | A window that posts the key back. `cfg`: `id`, `name`, `router`, `model`, `origin` (the only origin accepted), `url({ siteOrigin })`, `accept(data)` (returns the key or `null`). |
-| `keyProvider(cfg)` | A pasted key. `cfg`: `id`, `name`, `router`, `model`, `keyUrl`, and optionally `keyPrefix`, `headers`, `browser` (`true`, `false` or `null`), `relay`. |
+| `pkceProvider(cfg)` | OAuth 2.0 with PKCE. `cfg`: `id`, `name`, `router`, `model`, `authorize(ctx)` (returns the sign-in URL), `exchange(ctx)` (swaps the code for a key), and optionally `by`, `fact`, `site`, `keyPrefix`, `manageUrl`, `clientId`, `regions`, `keyOptions`, `icon`, `checkReply`, `checkKey`, `describeKey`, `revokeKey`, `retiredModels`, `lifetimeMs`. |
+| `popupProvider(cfg)` | A window that posts the key back. `cfg`: `id`, `name`, `router`, `model`, `origin` (the only origin accepted), `url({ siteOrigin })`, `accept(data)` (returns the key or `null`), and optionally `icon`. |
+| `keyProvider(cfg)` | A pasted key. `cfg`: `id`, `name`, `router`, `model`, `keyUrl`, and optionally `keyPrefix`, `headers`, `browser` (`true`, `false` or `null`), `relay`, `icon`. |
+
+`icon` is the address of the provider's website icon, shown on its card; `null` or no
+`icon` shows its initials. Every built-in provider takes `icon` in its options too, to change
+or remove it. See [Provider icons](references.md#provider-icons) for which ones have an icon
+by default, and why.
 
 `retiredModels` lists default models of earlier versions: a key saved with one moves to
 `model`. The guide has a [full `pkceProvider()` example](guide.md#providers).

@@ -116,6 +116,8 @@ button.link:hover:not(:disabled) { background: none; color: var(--llm-accent-hov
 .tile .who { display: flex; align-items: flex-start; gap: 10px; min-width: 0; flex: 1; }
 .mark { width: 38px; height: 38px; border-radius: calc(var(--llm-radius) * .67); flex: none; display: inline-flex; align-items: center; justify-content: center;
   background: var(--llm-surface-2); border: 1px solid var(--llm-line); color: var(--llm-ink); font: 700 .875rem/1 var(--llm-font-display); }
+.mark.icon { background: #fff; padding: 6px; box-sizing: border-box; }
+.mark.icon img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .tile .nm { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .tile .n { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; font: 700 1rem/1.3 var(--llm-font-display); }
 .tile .by { margin: 0; font-size: .78125rem; color: var(--llm-muted); }

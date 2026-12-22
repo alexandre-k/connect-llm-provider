@@ -83,6 +83,9 @@ connect-llm-provider {
 connect-llm-provider::part(connect-button) { text-transform: uppercase; }
 ```
 
+**Their logos.** Each card shows the provider's own website icon, with its initials as a
+fallback, or initials only with `no-icons`.
+
 **Your words.** Every text can be replaced through the `strings` property, for a
 translation or your own tone.
 
