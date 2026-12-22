@@ -518,16 +518,24 @@ async function completeCallback(provider, pending, params, { store, fetch: fetch
  */
 export async function finishSignIn({ providers, store = createStore(), fetch: fetchFn = globalThis.fetch?.bind(globalThis), relayWaitMs = 4000 }) {
   const params = new URLSearchParams(location.search);
-  const state = params.get("state") || "";
   const looksLikeReply = params.has("code") || params.has("error");
   // Browsers copy sessionStorage into a window a page opens. That copy must not finish
   // the sign-in while the tab that started it is still there.
   const copy = readPending();
+  // A provider that drops the state from its reply (replyMayLackState): a code that comes
+  // back with no state, to a tab or window holding a sign-in with that provider, belongs
+  // to that sign-in. The code is still useless without that sign-in's PKCE verifier.
+  // Spec: RFC 9700 §2.1.1 (PKCE protects the redirect against CSRF when the server supports it)
+  if (looksLikeReply && !params.has("state") && copy && !expired(copy, providers)
+    && providers.some((p) => p.id === copy.providerId && p.kind === "redirect" && p.replyMayLackState)) {
+    params.set("state", copy.state);
+  }
+  const state = params.get("state") || "";
   // This page is a sign-in window coming back when its state says so, when the tab that
   // opened it noted that state, or when this tab's own pending sign-in ran in a window
   // (a window never comes back to the tab that opened it).
   if (looksLikeReply && (isWindowState(state) || (copy?.mode === "popup" && params.has("state")))) {
-    const search = location.search;
+    const search = `?${params}`;
     restoreAddress(copy, params);
     if (await relay(search, state, relayWaitMs)) {
       try { sessionStorage.removeItem(PENDING_ITEM); } catch {}
@@ -547,6 +555,12 @@ export async function finishSignIn({ providers, store = createStore(), fetch: fe
   if (!provider) return null;
   if (!looksLikeReply) return Date.now() - copy.startedAt > provider.lifetimeMs ? null : { providerId: provider.id, status: "cancelled", code: "cancelled" };
   return completeCallback(provider, copy, params, { store, fetch: fetchFn });
+}
+
+// Whether a pending sign-in is older than its provider allows.
+function expired(pending, providers) {
+  const provider = providers.find((p) => p.id === pending.providerId);
+  return !provider || Date.now() - pending.startedAt > provider.lifetimeMs;
 }
 
 // Close this sign-in window. True once it is closed; a browser may refuse, e.g. after a
