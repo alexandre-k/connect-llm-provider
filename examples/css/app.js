@@ -3,7 +3,7 @@
 // the repository folder with `python3 -m http.server 8000` and open
 // http://localhost:8000/examples/css/tailwind.html (or bootstrap.html, bulma.html).
 import { defineConnectLlmProvider, finishSignIn, createStore } from "../../src/index.js";
-import { providers, switches, themes, languages, events, describe, summary, checks, ask } from "./showcase.js";
+import { providers, switches, themes, layouts, languages, events, describe, summary, checks, ask } from "./showcase.js";
 
 const store = createStore();
 
@@ -39,6 +39,7 @@ const pick = (label, values, onchange) => {
   options.append(el("label", {}, `${label} `, sel));
 };
 pick("Theme", themes, (t) => panel.setAttribute("theme", t));
+pick("Layout", layouts, (l) => panel.setAttribute("layout", l));
 pick("Strings", Object.keys(languages), (l) => { panel.strings = languages[l]; });
 
 // The events, the setup in use, and the Open Agentic Web checks.

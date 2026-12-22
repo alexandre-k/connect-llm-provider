@@ -272,7 +272,8 @@ out. Style it three ways:
 
 1. **`theme`**: `light`, `dark` or `auto` (follows the system). Without it, the page's
    `color-scheme` decides. Add `bare` to drop the panel's own border, padding and shadow,
-   for when you put it in a card of your own.
+   for when you put it in a card of your own, and `layout="horizontal"` to put the provider
+   cards side by side.
 2. **Custom properties**, set on the element: `--llm-bg`, `--llm-surface`,
    `--llm-surface-2`, `--llm-hover`, `--llm-ink`, `--llm-muted`, `--llm-line`,
    `--llm-line-strong`, `--llm-accent`, `--llm-accent-hover`, `--llm-on-accent`, `--llm-ok`,

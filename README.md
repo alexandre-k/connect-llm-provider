@@ -86,7 +86,8 @@ connect-llm-provider::part(connect-button) { text-transform: uppercase; }
 **Your words.** Every text can be replaced through the `strings` property, for a
 translation or your own tone.
 
-**As much as you need.** `simple` shows the fewest words, for the least technical visitors.
+**As much as you need.** `simple` shows the fewest words, for the least technical visitors,
+and `layout="horizontal"` puts the provider cards side by side.
 Without it, visitors also get spending limits, expiry, model choice, a connection test and
 their saved keys. Or skip the element and use the headless functions with your own UI.
 

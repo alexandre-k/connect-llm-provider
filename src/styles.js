@@ -104,6 +104,10 @@ button.link:hover:not(:disabled) { background: none; color: var(--llm-accent-hov
 .notice[data-tone="bad"] button.retry { background: var(--llm-bad); border-color: var(--llm-bad); color: var(--llm-on-bad); }
 
 .tiles { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+/* layout="horizontal": the provider cards side by side, as many as fit, and the panel as
+   wide as its container allows. */
+:host([layout="horizontal"]) { max-width: none; }
+:host([layout="horizontal"]) .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); align-items: start; }
 .tile { container-type: inline-size; background: var(--llm-surface); border: 1px solid var(--llm-line); border-radius: calc(var(--llm-radius) * .83);
   padding: 14px; display: flex; flex-direction: column; gap: 12px; transition: border-color .12s ease-out; }
 .tile.on { border-color: var(--llm-accent); }

@@ -1,11 +1,12 @@
 <script>
   import { onMount } from "svelte";
-  import { providers, switches, themes, languages, events, describe, summary, checks, ask } from "./showcase.js";
+  import { providers, switches, themes, layouts, languages, events, describe, summary, checks, ask } from "./showcase.js";
 
   let { store, signInResult } = $props();
   let panel;
   let options = $state(Object.fromEntries(switches.map((s) => [s.attr, s.on])));
   let theme = $state("auto");
+  let layout = $state("vertical");
   let language = $state("English");
   let log = $state([]);
   let status = $state(summary(store));
@@ -41,7 +42,7 @@
   <h1>Bring your own AI, in Svelte</h1>
   <div class="layout">
     <!-- A boolean attribute is "" when on; undefined takes it off. -->
-    <connect-llm-provider bind:this={panel} site-name="Svelte example" no-auto-finish {theme}
+    <connect-llm-provider bind:this={panel} site-name="Svelte example" no-auto-finish {theme} {layout}
       encryption={options.encryption ? "" : undefined}
       simple={options.simple ? "" : undefined}
       bare={options.bare ? "" : undefined}
@@ -57,6 +58,7 @@
           <label><input type="checkbox" bind:checked={options[s.attr]} /> {s.label} <code>{s.attr}</code></label>
         {/each}
         <label>Theme <select bind:value={theme}>{#each themes as t}<option>{t}</option>{/each}</select></label>
+        <label>Layout <select bind:value={layout}>{#each layouts as t}<option>{t}</option>{/each}</select></label>
         <label>Strings <select bind:value={language}>{#each Object.keys(languages) as l}<option>{l}</option>{/each}</select></label>
       </fieldset>
       <p class="status" aria-live="polite">{status}</p>

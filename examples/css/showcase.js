@@ -34,6 +34,7 @@ export const switches = [
   { attr: "hide-footer", label: "Hide the privacy line", on: false },
 ];
 export const themes = ["auto", "light", "dark"];
+export const layouts = ["vertical", "horizontal"];
 
 // The `strings` property replaces any text. A few in French, to show a translation.
 export const languages = {

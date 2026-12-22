@@ -1,11 +1,12 @@
 <script setup>
 import { onMounted, reactive, ref } from "vue";
-import { providers, switches, themes, languages, events, describe, summary, checks, ask } from "./showcase.js";
+import { providers, switches, themes, layouts, languages, events, describe, summary, checks, ask } from "./showcase.js";
 
 const props = defineProps({ store: Object, signInResult: Object });
 const panel = ref(null);
 const options = reactive(Object.fromEntries(switches.map((s) => [s.attr, s.on])));
 const theme = ref("auto");
+const layout = ref("vertical");
 const language = ref("English");
 const log = ref([]);
 const status = ref(summary(props.store));
@@ -45,6 +46,7 @@ async function send() {
         site-name="Vue example"
         no-auto-finish
         :theme="theme"
+        :layout="layout"
         :encryption="options.encryption ? '' : null"
         :simple="options.simple ? '' : null"
         :bare="options.bare ? '' : null"
@@ -65,6 +67,7 @@ async function send() {
             {{ s.label }} <code>{{ s.attr }}</code>
           </label>
           <label>Theme <select v-model="theme"><option v-for="t in themes" :key="t">{{ t }}</option></select></label>
+          <label>Layout <select v-model="layout"><option v-for="t in layouts" :key="t">{{ t }}</option></select></label>
           <label>Strings <select v-model="language"><option v-for="l in Object.keys(languages)" :key="l">{{ l }}</option></select></label>
         </fieldset>
         <p class="status" aria-live="polite">{{ status }}</p>

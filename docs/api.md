@@ -32,6 +32,7 @@ is the class itself, if you want to extend it.
 |---|---|---|
 | `site-name` | Text | Your site's name, put in the label of every key the provider makes ("My Site (example.com)"). |
 | `theme` | `light`, `dark`, `auto` | The color scheme. Without it, the page's `color-scheme` decides. |
+| `layout` | `vertical`, `horizontal` | How the provider cards are laid out. `vertical` (the default) stacks them in a panel at most 420px wide. `horizontal` puts them side by side, as many as fit (each at least 240px), and lets the panel take its container's full width. |
 | `bare` | Boolean | Drops the panel's own border, padding and shadow, to sit inside a card of yours. |
 | `simple` | Boolean | The fewest words, for the least technical visitors. A saved key is used behind a plain Connect. Left out: the notes about saved keys, Replace key, the Disconnect note, the providers' own notes, the key's expiry date, the Test connection button, Find more models, the "Connection is working." line and the whole "Saved in this browser" list (Connect still uses a saved key). A line shows only when the panel switched models or something failed. Encryption is left out too, even with `encryption` set: no form, and no note about a locked key. If saved keys on the site are already encrypted and locked, Connect ignores them and signs in again, and that new key stays in the tab until the keys are unlocked on a full panel. |
 | `encryption` | Boolean | Offers the visitor to encrypt their saved keys with a passphrase. The form also shows whenever encryption is already on. |

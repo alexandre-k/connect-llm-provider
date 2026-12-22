@@ -468,6 +468,12 @@ describe("<connect-llm-provider>", () => {
     expect($(el, ".saved")).toBe(null); // no "Saved in this browser" list
   });
 
+  test("layout=horizontal puts the cards in a row and lets the panel grow", async () => {
+    const { CSS } = await import("../src/index.js");
+    expect(CSS).toContain(':host([layout="horizontal"]) { max-width: none; }');
+    expect(CSS).toContain(':host([layout="horizontal"]) .tiles { display: grid;');
+  });
+
   test("simple: no encryption at all; a locked key is ignored and Connect signs in again", async () => {
     const store = createStore();
     store.upsert({ provider: "otari", key: "otk_v1_abcdef123456", router: "https://api.otari.ai/api/v1", model: "alibaba/qwen3.8-flash", name: "Otari" }, { select: false });

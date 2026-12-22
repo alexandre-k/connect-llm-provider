@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { providers, switches, themes, languages, events, describe, summary, checks, ask } from "./showcase.js";
+import { providers, switches, themes, layouts, languages, events, describe, summary, checks, ask } from "./showcase.js";
 
 // <connect-llm-provider> takes providers, store and strings as properties, so they are set
 // through a ref. Boolean attributes are "" when on and left out when off.
-function ConnectLlmProvider({ store, strings, signInResult, onEvent, options, theme, children }) {
+function ConnectLlmProvider({ store, strings, signInResult, onEvent, options, theme, layout, children }) {
   const ref = useRef(null);
   useEffect(() => {
     const el = ref.current;
@@ -23,7 +23,7 @@ function ConnectLlmProvider({ store, strings, signInResult, onEvent, options, th
   }, [onEvent]);
   const attrs = Object.fromEntries(switches.map((s) => [s.attr, options[s.attr] ? "" : undefined]));
   return (
-    <connect-llm-provider ref={ref} site-name="React example" theme={theme} no-auto-finish="" {...attrs}>
+    <connect-llm-provider ref={ref} site-name="React example" theme={theme} layout={layout} no-auto-finish="" {...attrs}>
       {children}
     </connect-llm-provider>
   );
@@ -32,6 +32,7 @@ function ConnectLlmProvider({ store, strings, signInResult, onEvent, options, th
 export default function App({ store, signInResult }) {
   const [options, setOptions] = useState(() => Object.fromEntries(switches.map((s) => [s.attr, s.on])));
   const [theme, setTheme] = useState("auto");
+  const [layout, setLayout] = useState("vertical");
   const [language, setLanguage] = useState("English");
   const [log, setLog] = useState([]);
   const [status, setStatus] = useState(() => summary(store));
@@ -55,7 +56,7 @@ export default function App({ store, signInResult }) {
       <h1>Bring your own AI, in React</h1>
       <div className="layout">
         <ConnectLlmProvider store={store} strings={languages[language]} signInResult={signInResult}
-          onEvent={onEvent} options={options} theme={theme}>
+          onEvent={onEvent} options={options} theme={theme} layout={layout}>
           <p slot="after-providers" className="slot">This line is the page's own, in the <code>after-providers</code> slot.</p>
         </ConnectLlmProvider>
         <aside>
@@ -68,6 +69,7 @@ export default function App({ store, signInResult }) {
               </label>
             ))}
             <label>Theme <select value={theme} onChange={(e) => setTheme(e.target.value)}>{themes.map((t) => <option key={t}>{t}</option>)}</select></label>
+            <label>Layout <select value={layout} onChange={(e) => setLayout(e.target.value)}>{layouts.map((t) => <option key={t}>{t}</option>)}</select></label>
             <label>Strings <select value={language} onChange={(e) => setLanguage(e.target.value)}>{Object.keys(languages).map((l) => <option key={l}>{l}</option>)}</select></label>
           </fieldset>
           <p className="status" aria-live="polite">{status}</p>

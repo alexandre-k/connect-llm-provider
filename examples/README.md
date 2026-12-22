@@ -2,7 +2,7 @@
 
 | Example | What it shows | Run it |
 |---|---|---|
-| [minimal/](minimal/) | The whole thing in two lines of HTML, with no settings. | `python3 -m http.server 8000` in the repository folder, then http://localhost:8000/examples/minimal/ |
+| [minimal/](minimal/) | The whole thing in two lines of HTML: `simple`, with the provider cards side by side. | `python3 -m http.server 8000` in the repository folder, then http://localhost:8000/examples/minimal/ |
 | [css/tailwind.html](css/tailwind.html) | Tailwind CSS v4, "Forest" green: the page's `@theme` colors go into the panel's `--llm-*` properties, and `::part()` rounds its buttons. | http://localhost:8000/examples/css/tailwind.html |
 | [css/bootstrap.html](css/bootstrap.html) | Bootstrap 5.3, "Sunset" orange: the panel takes `--bs-primary`, Bootstrap's radius and font, and sits `bare` inside a Bootstrap card. | http://localhost:8000/examples/css/bootstrap.html |
 | [css/bulma.html](css/bulma.html) | Bulma 1, "Lavender": the panel's accent is built from `--bulma-primary-h`, `-s` and `-l`, and `::part(header)` restyles its title. | http://localhost:8000/examples/css/bulma.html |
@@ -15,7 +15,7 @@ Only `minimal/` is minimal. Every other example shows everything the panel can d
   Cerebras take a pasted key. Poe, Hugging Face and Packetwraith Pay are one line away, in a
   comment, once you have registered the page with them.
 - **Each attribute as a switch:** `encryption` (on, so the passphrase form shows), `simple`,
-  `bare`, `hide-header`, `hide-saved` and `hide-footer`, plus `theme` and a French
+  `bare`, `hide-header`, `hide-saved` and `hide-footer`, plus `theme`, `layout` and a French
   translation through the `strings` property.
 - **A slot:** a line of the page's own in `after-providers`.
 - **Every event** in a log (`llm-apply`, `llm-signin`, `llm-disconnect`, `llm-remove`,
@@ -31,7 +31,7 @@ connection; the panel itself comes from this repository's `src/`. They share
 ## Minimal
 
 ```html
-<connect-llm-provider simple></connect-llm-provider>
+<connect-llm-provider simple layout="horizontal"></connect-llm-provider>
 <script type="module" src="https://cdn.jsdelivr.net/npm/connect-llm-provider@0.4/src/define.js"></script>
 ```
 
