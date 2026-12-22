@@ -155,6 +155,15 @@ most). Meanwhile the panel leaves it out of its model list, and it comes back by
 the time is up. When the model in use is busy, the panel marks it "(busy)" and says when it
 will be back, so the visitor can pick another one.
 
+The panel also checks the model itself, with one request of a single token, when a key
+connects, when the visitor changes the model and when they press Test connection. If the
+model answers 429, 503, 402 or 404, the panel marks it busy and moves to the provider's
+default model, or else to another listed model (free ones first), and says which it chose.
+This works with the minimal setup too: nothing else is needed. 402 and 404 keep a model out
+of the list for an hour. A key saved with a default model the provider has since retired
+(`retiredModels`, such as OpenRouter's old `google/gemma-4-31b-it:free`) moves to the
+current default.
+
 ```js
 import { callModel } from "connect-llm-provider";
 const r = await callModel(store.active(), { messages }, { providers });

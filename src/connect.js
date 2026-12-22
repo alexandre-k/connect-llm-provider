@@ -310,7 +310,9 @@ function reuseSaved(provider, saved, { store, fetch: fetchFn }) {
     if (check.limit) details.limit = check.limit;
     if (check.expiresAt) details.expiresAt = check.expiresAt;
     if (check.limitReset) details.limitReset = check.limitReset;
-    const profile = store.upsert({ ...saved, ...details }, { select: true });
+    // A key saved with a default model the provider has since retired gets the current one.
+    const model = provider.retiredModels?.includes(saved.model) && provider.model ? provider.model : saved.model;
+    const profile = store.upsert({ ...saved, ...details, model }, { select: true });
     if (profile) store.applyToTab(profile);
     resolveDone(profile ? { ...base, status: "connected", reused: true, profile } : { ...base, status: "failed", code: "save_failed" });
   });

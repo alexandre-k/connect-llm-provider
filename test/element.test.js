@@ -127,7 +127,7 @@ describe("<connect-llm-provider>", () => {
     expect($(el, '.status a[href="https://otari.ai/dashboard#/keys"]').textContent).toContain("Manage this key on Otari");
     expect($(el, ".tile.on .badge").textContent).toBe("Connected");
     expect(byId(el, "go-otari").textContent).toBe("Replace key");
-    expect(byId(el, "result").textContent).toContain("Connection is working.");
+    expect(byId(el, "result").textContent).toContain("Connection is working");
     const options = [...byId(el, "model").options].map((o) => o.value);
     expect(options).toEqual(["alibaba/qwen3.8-flash", "meta/llama-4"]);
     byId(el, "model").value = "meta/llama-4";
@@ -299,6 +299,39 @@ describe("<connect-llm-provider>", () => {
       expect($(el, `[part~="${part}"]`)).toBeTruthy();
     }
     expect($$(el, "slot").map((s) => s.name)).toEqual(["before-providers", "before-account", "after-account", "after-providers"]);
+  });
+
+  test("a key saved with OpenRouter's old default model moves to openrouter/free", async () => {
+    const store = createStore();
+    const p = store.upsert({ provider: "openrouter", key: "sk-or-v1-abcdef123456", router: "https://openrouter.ai/api/v1", model: "google/gemma-4-31b-it:free", name: "OpenRouter" });
+    store.applyToTab(p);
+    globalThis.fetch = async () => new Response(JSON.stringify({ data: [{ id: "openrouter/free" }, { id: "google/gemma-4-31b-it:free" }] }), { status: 200 });
+    const el = mount();
+    await tick(10);
+    expect(createStore().active().model).toBe("openrouter/free");
+  });
+
+  test("Test connection tries the model, and a rate-limited one is swapped for one that answers", async () => {
+    connectOtari();
+    const asked = [];
+    globalThis.fetch = async (url, init) => {
+      if (String(url).endsWith("/models")) return new Response(JSON.stringify({ data: [{ id: "alibaba/qwen3.8-flash" }, { id: "meta/llama-4:free" }, { id: "x/other" }] }), { status: 200 });
+      const model = JSON.parse(init.body).model;
+      asked.push(model);
+      return model === "alibaba/qwen3.8-flash"
+        ? new Response("{}", { status: 429, headers: { "retry-after": "120" } })
+        : new Response(JSON.stringify({ choices: [{ message: { content: "OK" } }] }), { status: 200 });
+    };
+    const el = mount();
+    await tick(10);
+    byId(el, "test").click();
+    await tick(20);
+    expect(asked).toEqual(["alibaba/qwen3.8-flash", "meta/llama-4:free"]);
+    expect(createStore().active().model).toBe("meta/llama-4:free");
+    expect(byId(el, "result").textContent).toContain("now uses meta/llama-4:free");
+    const options = () => [...byId(el, "model").options].map((o) => o.textContent);
+    expect(options().includes("alibaba/qwen3.8-flash")).toBe(false);
+    clearModelBusy("https://api.otari.ai/api/v1", "alibaba/qwen3.8-flash");
   });
 
   test("a busy model leaves the model list, the one in use says so, and both come back", async () => {

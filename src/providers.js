@@ -232,6 +232,8 @@ export function openrouter(opts = {}) {
     // openrouter/free picks one of the free models that is up, at random, so one busy free
     // model doesn't stop the visitor (openrouter.ai/docs/guides/routing/routers/free-router).
     model: opts.model || "openrouter/free",
+    // Defaults of earlier versions: a key saved with one moves to the current default.
+    retiredModels: ["google/gemma-4-31b-it:free"],
     keyPrefix: "sk-or-",
     manageUrl: "https://openrouter.ai/settings/keys",
     lifetimeMs: 10 * 60 * 1000,

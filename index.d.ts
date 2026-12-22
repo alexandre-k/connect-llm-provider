@@ -74,6 +74,8 @@ interface ProviderBase {
   id: string; name: string; by?: string; fact?: string; router: string; model: string;
   keyPrefix?: string; manageUrl?: string; site?: string; regions?: Region[]; lifetimeMs: number;
   keyOptions?: KeyOptions;
+  /** Defaults of earlier versions. A saved key with one of these moves to `model`. */
+  retiredModels?: string[];
   routerForKey?(key: string): string;
   describeKey?(ctx: { key: string; router: string; fetch: typeof fetch }): Promise<{ limit?: string; limitReset?: LimitReset } | null>;
   /** Whether a saved key still works. Without it, the key is tried on `router`/models. */
