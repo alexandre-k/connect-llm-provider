@@ -46,7 +46,7 @@
     <div class="row g-4 align-items-start">
       <div class="col-lg-6">
         <h1 class="display-5 fw-bold">Cook with your own AI</h1>
-        <p class="lead">The panel takes Bootstrap's variables (<code>--bs-primary</code>, <code>--bs-border-radius-lg</code>, <code>--bs-body-font-family</code>) and sits in a Bootstrap card with the <code>bare</code> attribute.</p>
+        <p class="lead">Every option is on this page: all the providers, each attribute as a switch, a translation, the events and the checks. The panel takes Bootstrap's variables (<code>--bs-primary</code>, <code>--bs-border-radius-lg</code>, <code>--bs-body-font-family</code>) and sits in a Bootstrap card with the <code>bare</code> attribute.</p>
         <div class="card shadow-sm">
           <div class="card-body">
             <label for="prompt" class="form-label fw-semibold">Try the key</label>
@@ -55,11 +55,22 @@
             <p id="answer" class="mt-3 mb-0" style="white-space: pre-wrap" aria-live="polite"></p>
           </div>
         </div>
+        <div class="card shadow-sm mt-4">
+          <div class="card-body small">
+            <p class="fw-semibold mb-2">Attributes</p>
+            <div id="options" class="d-grid gap-1 mb-3"></div>
+            <p id="status" class="text-body-secondary" aria-live="polite"></p>
+            <details open><summary class="fw-semibold">Events</summary><ol id="log" class="mt-2 mb-0"></ol></details>
+            <details class="mt-2"><summary class="fw-semibold">Open Agentic Web checks</summary><ul id="checks" class="mt-2 mb-0"></ul></details>
+          </div>
+        </div>
       </div>
       <div class="col-lg-6">
         <div class="card shadow-sm border-0">
           <div class="card-body p-4">
-            <connect-llm-provider bare site-name="Sunset Recipes" no-auto-finish></connect-llm-provider>
+            <connect-llm-provider bare site-name="Sunset Recipes" no-auto-finish>
+              <p slot="after-providers" style="margin:0;font-size:14px;opacity:.8">This line is the page's own, in the <code>after-providers</code> slot.</p>
+            </connect-llm-provider>
           </div>
         </div>
       </div>

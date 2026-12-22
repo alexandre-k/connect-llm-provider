@@ -48,6 +48,77 @@ export function markModelBusy(router, model, { retryAfterMs, status } = {}) {
   write(map);
 }
 
+// Models that answered a check or a call, so the panel can list only models that work.
+// Kept for a few hours, then checked again.
+const WORKS = "connect-llm-provider:working-models";
+const WORKS_FOR_MS = 6 * 60 * 60 * 1000;
+function readWorks() {
+  try {
+    const raw = JSON.parse(globalThis.localStorage?.getItem(WORKS) || "{}");
+    const old = Date.now() - WORKS_FOR_MS;
+    return Object.fromEntries(Object.entries(raw && typeof raw === "object" ? raw : {}).filter(([, at]) => typeof at === "number" && at > old));
+  } catch {
+    return {};
+  }
+}
+function writeWorks(map) {
+  try { globalThis.localStorage?.setItem(WORKS, JSON.stringify(map)); } catch {}
+}
+/** Note that a model answered, so it's listed as working for a few hours. */
+export function markModelWorks(router, model) {
+  if (!router || !model) return;
+  const map = readWorks();
+  map[keyOf(router, model)] = Date.now();
+  writeWorks(map);
+  clearModelBusy(router, model);
+}
+/** Whether a model answered a check or a call in the last few hours. */
+export function modelWorks(router, model) {
+  return !!readWorks()[keyOf(router, model)];
+}
+function forgetWorks(router, model) {
+  const map = readWorks();
+  if (!(keyOf(router, model) in map)) return;
+  delete map[keyOf(router, model)];
+  writeWorks(map);
+}
+
+/**
+ * Ask a model for a few tokens, to learn whether it answers this key now. A model that
+ * answers is noted as working; one that answers 429 or 5xx is busy for its Retry-After,
+ * and one that answers any other error (402 no credit, 404 no route, 400 refused) is left
+ * out for an hour. 401 and 403 are about the key, not the model, so they mark nothing.
+ * @returns {Promise<{ok: boolean, status?: number, reason?: "unreachable"}>}
+ */
+// Spec: OpenAI chat completions API (POST /chat/completions, max_tokens or max_completion_tokens)
+export async function checkModel(setup, { providers = [], fetch: fetchFn = globalThis.fetch?.bind(globalThis), timeoutMs = 20000 } = {}) {
+  // OpenAI's own API takes max_completion_tokens; the others take max_tokens.
+  const limit = /(^|\.)openai\.com$/.test(hostOf(setup.router)) ? { max_completion_tokens: 16 } : { max_tokens: 16 };
+  let r;
+  try {
+    r = await fetchFn(`${setup.router.replace(/\/+$/, "")}/chat/completions`, {
+      method: "POST",
+      headers: headersFor(setup, providers),
+      body: JSON.stringify({ model: setup.model, messages: [{ role: "user", content: "Say OK." }], ...limit }),
+      credentials: "omit",
+      cache: "no-store",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch {
+    return { ok: false, reason: "unreachable" };
+  }
+  if (r.ok) markModelWorks(setup.router, setup.model);
+  else if (r.status !== 401 && r.status !== 403) {
+    forgetWorks(setup.router, setup.model);
+    const transient = [429, 500, 502, 503, 504].includes(r.status);
+    markModelBusy(setup.router, setup.model, { retryAfterMs: transient ? retryAfterMs(r) : MAX_WAIT_MS, status: r.status });
+  }
+  return { ok: r.ok, status: r.status };
+}
+function hostOf(url) {
+  try { return new URL(url).hostname; } catch { return ""; }
+}
+
 /** Mark a model usable again, e.g. after a call to it worked. */
 export function clearModelBusy(router, model) {
   const map = read();
@@ -68,6 +139,7 @@ export function nextModelReturn() {
 }
 
 /** How long a reply asks to wait (Retry-After in seconds or as a date), in ms, or undefined. */
+// Spec: RFC 9110 §10.2.3 (Retry-After: seconds or an HTTP date)
 export function retryAfterMs(response) {
   const v = response?.headers?.get?.("retry-after");
   if (!v) return undefined;
@@ -78,18 +150,29 @@ export function retryAfterMs(response) {
 }
 
 /**
- * Note what a call to a model came to. 429 (rate-limited) and 503 (unavailable) mark the
- * model busy; a success marks it usable again. Call it after your own fetch, or use
+ * Note what a call to a model came to. 429 (rate-limited) and 500, 502, 503, 504 (unavailable) mark the
+ * model busy for its Retry-After; 402 (no credit for it) and 404 (no route to it) for an
+ * hour; a success marks it usable again. Call it after your own fetch, or use
  * callModel(), which does it for you.
  * @returns {boolean} true when the model was marked busy
  */
+// Spec: RFC 9110 §15.5.3, §15.6 (402, 429 via RFC 6585, 5xx)
 export function reportModelResult(setup, response) {
   if (!setup?.router || !setup?.model || !response) return false;
-  if (response.status === 429 || response.status === 503) {
+  // 500, 502 and 504 too: the provider couldn't reach the model just now.
+  if ([429, 500, 502, 503, 504].includes(response.status)) {
+    forgetWorks(setup.router, setup.model);
     markModelBusy(setup.router, setup.model, { retryAfterMs: retryAfterMs(response), status: response.status });
     return true;
   }
-  if (response.ok) clearModelBusy(setup.router, setup.model);
+  // 402: the account can't pay for this model; 404: the provider has no route to it now.
+  // Neither clears up in minutes, so the model stays out of the list for an hour.
+  if (response.status === 402 || response.status === 404) {
+    forgetWorks(setup.router, setup.model);
+    markModelBusy(setup.router, setup.model, { retryAfterMs: MAX_WAIT_MS, status: response.status });
+    return true;
+  }
+  if (response.ok) markModelWorks(setup.router, setup.model);
   return false;
 }
 
@@ -101,6 +184,7 @@ export function reportModelResult(setup, response) {
  * @param {{providers?: any[], fetch?: typeof fetch, signal?: AbortSignal}} [opts]
  *   providers: the panel's list, so a provider's own headers (Anthropic's) are sent
  */
+// Spec: OpenAI chat completions API (POST /chat/completions); Fetch CORS (credentials omitted)
 export async function callModel(setup, body, { providers = [], fetch: fetchFn = globalThis.fetch?.bind(globalThis), signal } = {}) {
   const r = await fetchFn(`${setup.router.replace(/\/+$/, "")}/chat/completions`, {
     method: "POST",

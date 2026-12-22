@@ -8,6 +8,7 @@
  * @param {Uint8Array} bytes
  * @returns {string}
  */
+// Spec: RFC 7636 §A (base64url without padding)
 export function base64Url(bytes) {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
@@ -19,6 +20,7 @@ export function base64Url(bytes) {
  * @param {number} byteCount
  * @returns {string}
  */
+// Spec: RFC 7636 §4.1 (code_verifier: 43 characters from 32 random bytes); RFC 6749 §10.12 (unguessable state)
 export function randomText(byteCount = 32) {
   return base64Url(crypto.getRandomValues(new Uint8Array(byteCount)));
 }
@@ -28,6 +30,7 @@ export function randomText(byteCount = 32) {
  * @param {string} verifier
  * @returns {Promise<string>}
  */
+// Spec: RFC 7636 §4.2 (code_challenge = BASE64URL(SHA256(code_verifier)), method S256)
 export async function challengeFor(verifier) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
   return base64Url(new Uint8Array(digest));
@@ -38,6 +41,7 @@ export async function challengeFor(verifier) {
  * localhost). A sign-in page also cannot be shown inside a frame.
  * @returns {{ok: boolean, reason?: "insecure" | "framed"}}
  */
+// Spec: Secure contexts (crypto.subtle only on https or localhost); RFC 9700 §4.16 (no sign-in in a frame, against clickjacking)
 export function redirectSignInAvailability() {
   const g = globalThis;
   if (!(g.isSecureContext && g.crypto?.subtle)) return { ok: false, reason: "insecure" };

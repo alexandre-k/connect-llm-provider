@@ -46,7 +46,7 @@
       <div class="columns">
         <div class="column is-half">
           <h1 class="title is-2" style="color: var(--lavender-ink)">Draft letters with your own AI</h1>
-          <p class="content">The panel's accent is built from Bulma's <code>--bulma-primary-h</code>, <code>-s</code> and <code>-l</code>, so changing the hue there recolors both. Its header is restyled with <code>::part(header)</code>.</p>
+          <p class="content">Every option is on this page: all the providers, each attribute as a switch, a translation, the events and the checks. The panel's accent is built from Bulma's <code>--bulma-primary-h</code>, <code>-s</code> and <code>-l</code>, so changing the hue there recolors both. Its header is restyled with <code>::part(header)</code>.</p>
           <div class="box">
             <div class="field">
               <label class="label" for="prompt">Try the key</label>
@@ -55,9 +55,18 @@
             <button id="send" type="button" class="button is-primary" disabled>Connect first</button>
             <p id="answer" class="mt-3" style="white-space: pre-wrap" aria-live="polite"></p>
           </div>
+          <div class="box is-size-7">
+            <p class="has-text-weight-semibold mb-2">Attributes</p>
+            <div id="options" class="mb-3" style="display:grid;gap:4px"></div>
+            <p id="status" class="mb-3" aria-live="polite"></p>
+            <details open class="content"><summary class="has-text-weight-semibold">Events</summary><ol id="log"></ol></details>
+            <details class="content"><summary class="has-text-weight-semibold">Open Agentic Web checks</summary><ul id="checks"></ul></details>
+          </div>
         </div>
         <div class="column is-half">
-          <connect-llm-provider site-name="Lavender Letters" no-auto-finish></connect-llm-provider>
+          <connect-llm-provider site-name="Lavender Letters" no-auto-finish>
+            <p slot="after-providers" style="margin:0;font-size:14px;opacity:.8">This line is the page's own, in the <code>after-providers</code> slot.</p>
+          </connect-llm-provider>
         </div>
       </div>
     </div>

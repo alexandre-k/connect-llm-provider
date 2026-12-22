@@ -127,7 +127,7 @@ describe("<connect-llm-provider>", () => {
     expect($(el, '.status a[href="https://otari.ai/dashboard#/keys"]').textContent).toContain("Manage this key on Otari");
     expect($(el, ".tile.on .badge").textContent).toBe("Connected");
     expect(byId(el, "go-otari").textContent).toBe("Replace key");
-    expect(byId(el, "result").textContent).toContain("Connection is working.");
+    expect(byId(el, "result").textContent).toContain("Connection is working");
     const options = [...byId(el, "model").options].map((o) => o.value);
     expect(options).toEqual(["alibaba/qwen3.8-flash", "meta/llama-4"]);
     byId(el, "model").value = "meta/llama-4";
@@ -138,7 +138,7 @@ describe("<connect-llm-provider>", () => {
     expect(createStore().load().profiles.length).toBe(1);
     expect(createStore().active()).toBe(null);
     expect($(el, ".tile.on")).toBe(null);
-    expect(byId(el, "go-otari").textContent).toBe("Connect again");
+    expect(byId(el, "go-otari").textContent).toBe("Use saved key");
     expect($(el, '[data-provider="otari"] .note').textContent).toContain("A Otari key (…3456) is saved in this browser");
   });
 
@@ -301,6 +301,95 @@ describe("<connect-llm-provider>", () => {
     expect($$(el, "slot").map((s) => s.name)).toEqual(["before-providers", "before-account", "after-account", "after-providers"]);
   });
 
+  test("picture models leave the list, a 502 moves on, and a saved picture model moves to the default", async () => {
+    const store = createStore();
+    const p = store.upsert({ provider: "otari", key: "otk_v1_abcdef123456", router: "https://api.otari.ai/api/v1", model: "google/gemini-nano-banana-2.1", name: "Otari" });
+    store.applyToTab(p);
+    const asked = [];
+    globalThis.fetch = async (url, init) => {
+      if (String(url).endsWith("/models")) return new Response(JSON.stringify({ data: [
+        { id: "alibaba/qwen3.8-flash" }, { id: "google/gemini-nano-banana-2.1" }, { id: "openai/gpt-image-2" },
+        { id: "x/picture", architecture: { output_modalities: ["image"] } }, { id: "meta/llama-4" }] }), { status: 200 });
+      if (!init?.body) return new Response("{}", { status: 200 });
+      const model = JSON.parse(init.body).model;
+      asked.push(model);
+      return model === "alibaba/qwen3.8-flash" ? new Response("{}", { status: 502 }) : new Response(JSON.stringify({ choices: [] }), { status: 200 });
+    };
+    const el = mount();
+    await tick(20);
+    // The picture model went back to the default, which answered 502, so the panel moved on.
+    expect(asked).toEqual(["alibaba/qwen3.8-flash", "meta/llama-4"]);
+    expect(createStore().active().model).toBe("meta/llama-4");
+    expect([...byId(el, "model").options].map((o) => o.value)).toEqual(["meta/llama-4"]);
+    clearModelBusy("https://api.otari.ai/api/v1", "alibaba/qwen3.8-flash");
+  });
+
+  test("only models that answered are listed; no credit says so; paused models are left out; Find more models", async () => {
+    connectOtari();
+    const ids = Array.from({ length: 14 }, (_, i) => `m/${String(i).padStart(2, "0")}`);
+    let credit = false;
+    const asked = [];
+    globalThis.fetch = async (url, init) => {
+      if (String(url).endsWith("/models")) return new Response(JSON.stringify({ data: [{ id: "alibaba/qwen3.8-flash" }, { id: "p/paused", available: false }, ...ids.map((id) => ({ id }))] }), { status: 200 });
+      if (!init?.body) return new Response("{}", { status: 200 });
+      asked.push(JSON.parse(init.body).model);
+      return credit ? new Response(JSON.stringify({ choices: [] }), { status: 200 }) : new Response("{}", { status: 402 });
+    };
+    const el = mount();
+    await tick(30);
+    expect(asked.length).toBe(10);
+    expect(asked.includes("p/paused")).toBe(false);
+    expect(byId(el, "result").textContent).toContain("no credit");
+    expect([...byId(el, "model").options].map((o) => o.value)).toEqual(["alibaba/qwen3.8-flash"]);
+    // With credit, five that answer are found and listed; more on request.
+    localStorage.removeItem("connect-llm-provider:busy-models");
+    credit = true;
+    asked.length = 0;
+    byId(el, "test").click();
+    await tick(30);
+    expect(asked.length).toBe(5);
+    expect([...byId(el, "model").options].length).toBe(5);
+    byId(el, "more-models").click();
+    await tick(30);
+    expect([...byId(el, "model").options].length).toBe(10);
+  });
+
+  test("a key saved with OpenRouter's old default model moves to openrouter/free", async () => {
+    const store = createStore();
+    const p = store.upsert({ provider: "openrouter", key: "sk-or-v1-abcdef123456", router: "https://openrouter.ai/api/v1", model: "google/gemma-4-31b-it:free", name: "OpenRouter" });
+    store.applyToTab(p);
+    globalThis.fetch = async () => new Response(JSON.stringify({ data: [{ id: "openrouter/free" }, { id: "google/gemma-4-31b-it:free" }] }), { status: 200 });
+    const el = mount();
+    await tick(10);
+    expect(createStore().active().model).toBe("openrouter/free");
+  });
+
+  test("Test connection tries the model, and a rate-limited one is swapped for one that answers", async () => {
+    connectOtari();
+    const asked = [];
+    globalThis.fetch = async (url, init) => {
+      if (String(url).endsWith("/models")) return new Response(JSON.stringify({ data: [{ id: "alibaba/qwen3.8-flash" }, { id: "meta/llama-4:free" }, { id: "x/other" }] }), { status: 200 });
+      const model = JSON.parse(init.body).model;
+      asked.push(model);
+      return model === "alibaba/qwen3.8-flash"
+        ? new Response("{}", { status: 429, headers: { "retry-after": "120" } })
+        : new Response(JSON.stringify({ choices: [{ message: { content: "OK" } }] }), { status: 200 });
+    };
+    const el = mount();
+    await tick(20);
+    expect(asked).toEqual(["alibaba/qwen3.8-flash", "meta/llama-4:free", "x/other"]);
+    expect(createStore().active().model).toBe("meta/llama-4:free");
+    expect(byId(el, "result").textContent).toContain("now uses meta/llama-4:free");
+    const options = () => [...byId(el, "model").options].map((o) => o.textContent);
+    expect(options()).toEqual(["meta/llama-4:free", "x/other"]);
+    // Test connection checks the model in use again; nothing else.
+    byId(el, "test").click();
+    await tick(20);
+    expect(asked.slice(3)).toEqual(["meta/llama-4:free"]);
+    expect(byId(el, "result").textContent).toContain("meta/llama-4:free answered");
+    clearModelBusy("https://api.otari.ai/api/v1", "alibaba/qwen3.8-flash");
+  });
+
   test("a busy model leaves the model list, the one in use says so, and both come back", async () => {
     const profile = connectOtari();
     globalThis.fetch = async () => new Response(JSON.stringify({ data: [{ id: "alibaba/qwen3.8-flash" }, { id: "meta/llama-4-scout" }, { id: "busy/one" }] }), { status: 200 });
@@ -321,7 +410,7 @@ describe("<connect-llm-provider>", () => {
     expect($(el, ".more .why")).toBe(null);
   });
 
-  test("an expired saved key shows Connect, not Connect again", () => {
+  test("an expired saved key shows Connect, not Use saved key", () => {
     const store = createStore();
     store.upsert({ provider: "openrouter", key: "sk-or-v1-abcdef123456", router: "https://openrouter.ai/api/v1", model: "x", name: "OpenRouter", expiresAt: "2020-01-01T00:00:00Z" }, { select: false });
     const el = mount();
@@ -361,5 +450,111 @@ describe("<connect-llm-provider>", () => {
     await tick(10);
     expect(calls.sort()).toEqual(["https://api.otari.ai/api/v1/oauth/apps/revoke", "https://nano-gpt.com/oauth/revoke"]);
     expect($(el, ".notice").textContent).toContain("deleted them at their providers");
+  });
+
+  test("simple: a saved key is used behind a plain Connect, with no notes about it", () => {
+    const store = createStore();
+    store.upsert({ provider: "openrouter", key: "sk-or-v1-abcdef123456", router: "https://openrouter.ai/api/v1", model: "x", name: "OpenRouter" }, { select: false });
+    const el = mount({ simple: "" });
+    expect(byId(el, "go-openrouter").textContent).toBe("Connect");
+    expect($(el, '[data-provider="openrouter"] .note')).toBe(null);
+    expect(byId(el, "new-openrouter")).toBe(null);
+    const p = store.load().profiles[0];
+    store.select(p.id);
+    store.applyToTab(p);
+    el.showResult({ status: "connected", providerId: "openrouter", profile: p, reused: true });
+    expect(byId(el, "go-openrouter")).toBe(null); // no Replace key
+    expect($(el, ".more").textContent).not.toContain("Disconnect stops using");
+    expect($(el, ".saved")).toBe(null); // no "Saved in this browser" list
+  });
+
+  test("layout=horizontal puts the cards in a row and lets the panel grow", async () => {
+    const { CSS } = await import("../src/index.js");
+    expect(CSS).toContain(':host([layout="horizontal"]) { max-width: none; }');
+    expect(CSS).toContain(':host([layout="horizontal"]) .tiles { display: grid;');
+  });
+
+  test("simple: no encryption at all; a locked key is ignored and Connect signs in again", async () => {
+    const store = createStore();
+    store.upsert({ provider: "otari", key: "otk_v1_abcdef123456", router: "https://api.otari.ai/api/v1", model: "alibaba/qwen3.8-flash", name: "Otari" }, { select: false });
+    await store.enableEncryption("correct horse", { iterations: 1000 });
+    store.lock();
+    const el = mount({ simple: "", encryption: "" });
+    expect(el.shadowRoot.textContent).not.toContain("locked");
+    expect(el.shadowRoot.textContent).not.toContain("Encrypt saved keys");
+    expect(byId(el, "go-otari").textContent).toBe("Connect");
+  });
+
+  test("simple: no Test button, no 'working' line, no expiry or provider note; the model is checked once per tab", async () => {
+    const store = createStore();
+    const p = store.upsert({ provider: "openrouter", key: "sk-or-v1-abcdef123456", router: "https://openrouter.ai/api/v1", model: "a/busy:free", name: "OpenRouter", limit: "$1.00", expiresAt: new Date(Date.now() + 86400000).toISOString() });
+    store.applyToTab(p);
+    const asked = [];
+    globalThis.fetch = async (url, init) => {
+      if (String(url).endsWith("/models")) return new Response(JSON.stringify({ data: [{ id: "a/busy:free" }, { id: "openrouter/free" }] }), { status: 200 });
+      if (!init?.body) return new Response(JSON.stringify({ data: {} }), { status: 200 });
+      const model = JSON.parse(init.body).model;
+      asked.push(model);
+      return model === "a/busy:free" ? new Response("{}", { status: 429 }) : new Response(JSON.stringify({ choices: [] }), { status: 200 });
+    };
+    const el = mount({ simple: "" });
+    await tick(20);
+    expect(byId(el, "test")).toBe(null);
+    expect($(el, ".lim").textContent).toContain("$1.00");
+    expect($(el, ".lim").textContent).not.toContain("expires");
+    expect(el.shadowRoot.textContent).not.toContain("Starts on free models");
+    expect(asked).toEqual(["a/busy:free", "openrouter/free"]);
+    expect(createStore().active().model).toBe("openrouter/free");
+    expect(byId(el, "result").hidden).toBe(false);
+    expect(byId(el, "result").textContent).toContain("now uses openrouter/free");
+    // Without a switch, a working model shows no line.
+    el._test = { state: "ok", text: "Connection is working." };
+    el._paintTest();
+    expect(byId(el, "result").hidden).toBe(true);
+    // A second panel in the same tab doesn't ask again.
+    document.body.replaceChildren();
+    mount({ simple: "" });
+    await tick(20);
+    expect(asked.length).toBe(2);
+    clearModelBusy("https://openrouter.ai/api/v1", "a/busy:free");
+  });
+
+  test("encryption: turn it on, lock, unlock with the passphrase, wrong passphrase refused", async () => {
+    const store = createStore();
+    const p = store.upsert({ provider: "openrouter", key: "sk-or-v1-abcdef123456", router: "https://openrouter.ai/api/v1", model: "x", name: "OpenRouter" });
+    store.applyToTab(p);
+    globalThis.fetch = async () => new Response(JSON.stringify({ data: [{ id: "x" }] }), { status: 200 });
+    const el = mount({ encryption: "" });
+    el._vaultOptions = { iterations: 1000 };
+    const v = (x) => byId(el, `vault-${x}`);
+    v("start").click();
+    v("new").value = "short";
+    v("again").value = "short";
+    v("on-go").click();
+    await tick(50);
+    expect($(el, ".saved .why").textContent).toContain("at least 8");
+    v("new").value = "correct horse";
+    v("again").value = "correct horse";
+    v("on-go").click();
+    await tick(200);
+    expect(localStorage.getItem(store.names.storeKey)).not.toContain("abcdef123456");
+    expect($(el, '[part~="vault"]').textContent).toContain("unlocked on this visit");
+    v("lock").click();
+    expect($(el, ".tile.on")).toBe(null);
+    expect($(el, '[data-provider="openrouter"] .note').textContent).toContain("saved but locked");
+    v("unlock").value = "wrong one";
+    v("unlock-go").click();
+    await tick(200);
+    expect($(el, ".saved .why").textContent).toContain("doesn't open");
+    v("unlock").value = "correct horse";
+    v("unlock-go").click();
+    await tick(200);
+    expect(createStore().active().key).toBe("sk-or-v1-abcdef123456");
+    expect($(el, ".tile.on").dataset.provider).toBe("openrouter");
+  });
+
+  test("encryption stays off and out of sight unless the site offers it", () => {
+    const el = mount();
+    expect(byId(el, "vault-start")).toBe(null);
   });
 });

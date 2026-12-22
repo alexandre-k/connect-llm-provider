@@ -64,6 +64,7 @@ export function anthropic(opts = {}) {
     id: "anthropic", name: "Anthropic", by: "Claude models", fact: "Paste a key from the Claude Console",
     router: "https://api.anthropic.com/v1", model: "claude-haiku-4-5-20251001", keyPrefix: "sk-ant-",
     keyUrl: "https://platform.claude.com/keys/api-keys", browser: true,
+    // Spec: Anthropic browser access (this header lets a web page call the API); Fetch CORS
     headers: { "anthropic-dangerous-direct-browser-access": "true" }, ...opt(opts),
   });
 }
@@ -124,6 +125,7 @@ export function keyProviders() {
  * @param {{key?: string, router?: string}} setup  e.g. store.active()
  * @param {Array<{router?: string, headers?: Record<string,string>}>} [providers]
  */
+// Spec: OpenAI chat completions API (Authorization: Bearer key)
 export function headersFor(setup, providers = []) {
   const out = { "Content-Type": "application/json" };
   if (setup?.key) out.Authorization = `Bearer ${setup.key}`;

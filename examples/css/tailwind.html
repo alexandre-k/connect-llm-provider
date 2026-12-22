@@ -49,15 +49,24 @@
   <main class="mx-auto grid max-w-5xl gap-10 px-6 py-10 md:grid-cols-2 md:items-start">
     <section class="space-y-4">
       <h1 class="text-4xl font-bold leading-tight">Write with your own AI</h1>
-      <p class="text-lg text-forest-200">The panel is themed with the same Tailwind tokens as this page: <code class="text-moss">--color-forest-*</code> go into its <code class="text-moss">--llm-*</code> properties, and <code class="text-moss">::part()</code> rounds its buttons.</p>
+      <p class="text-lg text-forest-200">Every option is on this page: all the providers, each attribute as a switch, a translation, the events and the checks. The panel is themed with the same Tailwind tokens as this page: <code class="text-moss">--color-forest-*</code> go into its <code class="text-moss">--llm-*</code> properties, and <code class="text-moss">::part()</code> rounds its buttons.</p>
       <div class="space-y-3 rounded-2xl bg-forest-800 p-5">
         <label for="prompt" class="block text-sm font-semibold text-forest-100">Try the key</label>
         <textarea id="prompt" class="w-full rounded-xl border border-forest-600 bg-forest-900 p-3 text-forest-50">Suggest a name for a hiking club, in five words.</textarea>
         <button id="send" type="button" class="rounded-full bg-moss px-5 py-2 font-semibold text-forest-900 disabled:opacity-50" disabled>Connect first</button>
         <p id="answer" class="whitespace-pre-wrap text-forest-100" aria-live="polite"></p>
       </div>
+      <div class="space-y-3 rounded-2xl bg-forest-800 p-5 text-sm">
+        <p class="font-semibold text-forest-100">Attributes</p>
+        <div id="options" class="grid gap-1 text-forest-100 [&_code]:text-moss [&_select]:rounded [&_select]:bg-forest-900 [&_select]:px-2"></div>
+        <p id="status" class="text-forest-200" aria-live="polite"></p>
+        <details open><summary class="cursor-pointer font-semibold text-forest-100">Events</summary><ol id="log" class="mt-2 list-decimal space-y-1 pl-5 text-forest-200"></ol></details>
+        <details><summary class="cursor-pointer font-semibold text-forest-100">Open Agentic Web checks</summary><ul id="checks" class="mt-2 list-disc space-y-1 pl-5 text-forest-200"></ul></details>
+      </div>
     </section>
-    <connect-llm-provider site-name="Forest Notes" no-auto-finish></connect-llm-provider>
+    <connect-llm-provider site-name="Forest Notes" no-auto-finish>
+      <p slot="after-providers" style="margin:0;font-size:14px;opacity:.8">This line is the page's own, in the <code>after-providers</code> slot.</p>
+    </connect-llm-provider>
   </main>
   <script type="module" src="./app.js"></script>
 </body>

@@ -14,8 +14,8 @@ import { STRINGS, fill, messageFor } from "./strings.js";
 import { sharedSheet, CSS } from "./styles.js";
 import { createStore, keyHint, LIMIT_RESETS } from "./store.js";
 import { defaultProviders, providerForKey } from "./providers.js";
-import { modelBusyUntil, nextModelReturn, onModelStatus } from "./models.js";
-import { availability, connectWithKey, finishSignIn, hasPendingSignIn, keyOptionsFor, revokeKey, savedKeyFor, signInHost, startSignIn, testConnection } from "./connect.js";
+import { checkModel, modelBusyUntil, modelWorks, nextModelReturn, onModelStatus } from "./models.js";
+import { availability, connectWithKey, finishSignIn, hasPendingSignIn, isChatModel, keyOptionsFor, revokeKey, savedKeyFor, signInHost, startSignIn, testConnection } from "./connect.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 const ICONS = {
@@ -58,13 +58,18 @@ const hostOf = (url) => { try { return new URL(url).host; } catch { return url |
 const markOf = (p) => p.mark || (p.name.match(/[A-Z]/g) || [p.name[0] || "?"]).slice(0, 2).join("");
 let uid = 0;
 
+
+
+// Spec: Custom Elements (autonomous custom element)
 export class ConnectLlmProviderElement extends HTMLElement {
-  static get observedAttributes() { return ["site-name"]; }
+  static get observedAttributes() { return ["site-name", "simple", "encryption", "hide-header", "hide-saved", "hide-footer"]; }
 
   constructor() {
     super();
+    // Spec: Shadow DOM (open shadow root keeps the page's CSS out)
     this._root = this.attachShadow({ mode: "open" });
     const sheet = sharedSheet();
+    // Spec: Constructable stylesheets (no inline style, for a strict CSP)
     if (sheet) this._root.adoptedStyleSheets = [sheet];
     else this._root.append(h("style", { text: CSS })); // very old browsers only
     this._providers = defaultProviders();
@@ -79,6 +84,8 @@ export class ConnectLlmProviderElement extends HTMLElement {
     this._reusing = false;
     this._test = null;
     this._models = {};
+    this._prices = {};
+    this._unchecked = {};
     this._limits = {};
     this._resets = {};   // how often each key's limit starts over, as the provider said
     this._confirmClear = false;
@@ -141,7 +148,7 @@ export class ConnectLlmProviderElement extends HTMLElement {
       this._notice = { tone: "ok", text: this.t(result.reused ? "noticeReused" : "noticeConnected", { name }) };
       this._test = null;
       this._render();
-      this._runTest();
+      this._runTest({ probe: true });
       if (apply) this._applied(result.profile);
       return;
     }
@@ -154,6 +161,10 @@ export class ConnectLlmProviderElement extends HTMLElement {
   }
 
   // ── state ───────────────────────────────────────────────────────────────────
+
+  // simple: the fewest words. A saved key is used again behind a plain Connect, and the
+  // notes about saved keys and Replace key are left out.
+  _simple() { return this.hasAttribute("simple"); }
 
   _provider(id) { return this._providers.find((p) => p.id === id) || null; }
   _site(p) { return p ? p.site || signInHost(p, this._regions[p.id]) : ""; }
@@ -264,36 +275,114 @@ export class ConnectLlmProviderElement extends HTMLElement {
     this._applied(profile);
   }
 
-  _setModel(model) {
+  _setModel(model, { quiet = false } = {}) {
     const p = this._connectedProfile();
-    if (!p || !model || model === p.model) return;
+    if (!p || !model || model === p.model) return null;
     const next = this._store.upsert({ ...p, model }, { select: true });
     this._store.applyToTab(next);
+    if (quiet) return next;
+    this._test = null;
     this._render();
     this._applied(next);
+    return next;
   }
 
-  async _runTest() {
+  /**
+   * Find out which models answer this key, so the list shows only those. Each check asks a
+   * model for a few tokens. Models that answered in the last few hours, and busy ones, are
+   * skipped, so a page load usually sends nothing. The model in use goes first, then the
+   * provider's default, then free and cheap ones, until five work or ten were tried.
+   * If the model in use doesn't answer, the panel moves to one that did.
+   * `force` checks the model in use again; `more` looks for five more.
+   */
+  async _verify(p, prov, { force = false, more = false } = {}) {
+    if (this._verifying) return this._verifying;
+    const run = (async () => {
+      const router = p.router;
+      const prices = this._prices[p.id] || {};
+      const free = (m) => /(^|\/)free$|:free$/.test(m) || prices[m] === 0;
+      const rank = (m) => (m === p.model ? -3 : m === prov?.model ? -2 : free(m) ? -1 : 0);
+      const order = [...new Set([p.model, prov?.model, ...(this._models[p.id] || [])])]
+        .filter((m) => m && isChatModel(m) && !prov?.retiredModels?.includes(m))
+        .sort((a, b) => rank(a) - rank(b) || (prices[a] ?? Infinity) - (prices[b] ?? Infinity));
+      let working = order.filter((m) => modelWorks(router, m)).length;
+      const want = (more ? working : 0) + 5;
+      const statuses = [];
+      let checks = 0;
+      for (const m of order) {
+        if (working >= want || checks >= 10) break;
+        if (!(force && m === p.model) && (modelWorks(router, m) || modelBusyUntil(router, m))) continue;
+        checks++;
+        const r = await checkModel({ ...p, model: m }, { providers: this._providers });
+        if (this._connectedProfile()?.id !== p.id) return null;
+        if (r.reason === "unreachable") return { state: "bad", text: this.t("testUnreachable", { host: hostOf(router), name: prov?.name || p.name }) };
+        if (r.status === 401 || r.status === 403) return { state: "bad", text: this.t("testRefused", { name: prov?.name || p.name, status: r.status }) };
+        statuses.push(r.status);
+        if (r.ok) working++;
+        this._render();
+      }
+      this._unchecked[p.id] = order.some((m) => !modelWorks(router, m) && !modelBusyUntil(router, m));
+      const cur = this._connectedProfile();
+      if (!modelWorks(router, cur.model)) {
+        const to = order.find((m) => modelWorks(router, m));
+        if (to) {
+          const next = this._setModel(to, { quiet: true });
+          if (next) this._applied(next);
+          return { state: "ok", notice: true, text: this.t("modelSwitched", { from: cur.model, to }) };
+        }
+        if (statuses.length && statuses.every((st) => st === 402)) return { state: "bad", text: this.t("modelNoCredit", { name: prov?.name || p.name }) };
+        return { state: "bad", text: this.t("modelNoneUsable", { model: cur.model }) };
+      }
+      return { state: "ok", text: force ? this.t("testOkModel", { model: cur.model }) : this.t("testOk") };
+    })();
+    this._verifying = run;
+    try { return await run; } finally { this._verifying = null; }
+  }
+
+  /**
+   * Test the key (the provider's model list), and with `probe` the model too: one request
+   * of a single token. A model that can't answer right now (429, 503, 402, 404) is marked
+   * busy, and the panel switches to the provider's default, or another listed model.
+   */
+  async _moreModels() {
     const p = this._connectedProfile();
     if (!p) return;
+    const r = await this._verify(p, this._providerOf(p), { more: true });
+    if (r && (r.state === "bad" || r.notice)) this._test = r;
+    this._render();
+  }
+
+  async _runTest({ probe = false } = {}) {
+    let p = this._connectedProfile();
+    if (!p) return;
     const prov = this._providerOf(p);
+    // A key saved with a default the provider no longer uses moves to the current one.
+    // So does one that can't chat at all, such as a picture model picked earlier.
+    if ((prov?.retiredModels?.includes(p.model) || !isChatModel(p.model)) && prov?.model && prov.model !== p.model) p = this._setModel(prov.model, { quiet: true }) || p;
     this._tested = p.id;
     this._test = { state: "busy", text: this.t("testing") };
     this._paintTest();
     const r = await testConnection(p.router, p.key, { headers: prov?.headers });
     if (this._connectedProfile()?.id !== p.id) return;
-    if (r.ok) {
-      this._test = { state: "ok", text: this.t("testOk") };
-      if (r.models.length) this._models[p.id] = r.models;
-    } else {
-      const vars = { name: prov?.name || p.name, status: r.status, host: hostOf(p.router) };
-      this._test = { state: "bad", text: this.t(r.reason === "refused" ? "testRefused" : r.reason === "http" ? "testHttp" : "testUnreachable", vars) };
-    }
     if (prov?.describeKey && !(p.id in this._limits)) {
       this._limits[p.id] = null;
       prov.describeKey({ key: p.key, router: p.router, fetch: globalThis.fetch.bind(globalThis) }).then((d) => {
         if (d?.limit) { this._limits[p.id] = d.limit; this._resets[p.id] = d.limitReset; this._render(); }
       }).catch(() => {});
+    }
+
+    if (r.ok) {
+      this._test = { state: "ok", text: this.t("testOk") };
+      if (r.models.length) this._models[p.id] = r.models;
+      if (r.prices) this._prices[p.id] = r.prices;
+      this._render();
+      const result = await this._verify(p, prov, { force: probe });
+      if (!result) return;
+      this._test = result;
+      this._render();
+    } else {
+      const vars = { name: prov?.name || p.name, status: r.status, host: hostOf(p.router) };
+      this._test = { state: "bad", text: this.t(r.reason === "refused" ? "testRefused" : r.reason === "http" ? "testHttp" : "testUnreachable", vars) };
     }
     this._render();
   }
@@ -303,8 +392,10 @@ export class ConnectLlmProviderElement extends HTMLElement {
     const btn = this._root.getElementById(`${this._id}-test`);
     if (!box) return;
     const t = this._test;
-    box.hidden = !t;
-    if (t) {
+    // In the simple panel only what the visitor can act on shows: a failure, or a model switch.
+    const show = t && (!this._simple() || t.state === "bad" || t.notice);
+    box.hidden = !show;
+    if (show) {
       box.dataset.state = t.state;
       box.replaceChildren(t.state === "ok" ? icon("check") : t.state === "bad" ? icon("error") : h("span", { class: "spin", "aria-hidden": "true" }), h("span", { text: t.text }));
     }
@@ -318,6 +409,7 @@ export class ConnectLlmProviderElement extends HTMLElement {
     const focused = this._root.activeElement?.id;
     const on = this._connectedProfile();
     if (on && this._tested !== on.id && !this._test) queueMicrotask(() => this._runTest());
+    // Spec: CSS Shadow Parts (every part name the page can style with ::part())
     const panel = h("div", { class: "panel", part: "panel" },
       this.hasAttribute("hide-header") ? null : this._head(),
       this._noticeBox(),
@@ -326,7 +418,8 @@ export class ConnectLlmProviderElement extends HTMLElement {
       h("ul", { class: "tiles", "aria-label": this.t("providersLabel") }, this._providers.map((p) => this._tile(p))),
       h("slot", { name: "after-account" }),
       h("slot", { name: "after-providers" }),
-      this.hasAttribute("hide-saved") ? null : this._saved(),
+      // simple leaves out the saved list too: Connect still uses a saved key.
+      this.hasAttribute("hide-saved") || this._simple() ? null : this._saved(),
       this.hasAttribute("hide-footer") ? null : h("footer", { class: "foot", part: "footer" }, h("p", { text: this.t("privacy") })));
     this._root.replaceChildren(...[...this._root.childNodes].filter((n) => n.nodeName === "STYLE"), panel);
     this._paintTest();
@@ -385,7 +478,7 @@ export class ConnectLlmProviderElement extends HTMLElement {
     const saved = expired ? null : found;
     // A provider's own words can be translated too: strings["otari.by"], ["otari.fact"], ["region.eu"].
     const by = this._strings[`${p.id}.by`] ?? p.by;
-    const pf = this._strings[`${p.id}.fact`] ?? p.fact;
+    const pf = this._simple() ? "" : this._strings[`${p.id}.fact`] ?? p.fact;
     const fact = [pf ? `${pf.replace(/[.。]$/, "")}${/[\u3000-\u9fff]/.test(pf) ? "。" : "."}` : "", p.kind === "popup" ? this.t("opensWindow") : ""].filter(Boolean).join(" ");
     const why = av.ok ? "" : this.t(av.reason === "server_only" ? "unavailableServer" : av.reason === "framed" ? "unavailableFramed" : av.reason === "insecure" ? "unavailableInsecure" : "unavailablePopup", { name: p.name });
 
@@ -394,12 +487,12 @@ export class ConnectLlmProviderElement extends HTMLElement {
       go = h("button", { type: "button", class: "primary go", part: "connect-button", id: goId, "aria-busy": "true", disabled: true },
         h("span", { class: "spin", "aria-hidden": "true" }), h("span", { text: this.t(isKey ? "checkingKey" : "connecting") }));
     } else if (on) {
-      go = isKey ? null : h("button", { type: "button", class: "go", part: "connect-button", id: goId, disabled: !av.ok || !!this._busy,
+      go = isKey || this._simple() ? null : h("button", { type: "button", class: "go", part: "connect-button", id: goId, disabled: !av.ok || !!this._busy,
         "aria-label": this.t("newKeyTo", { name: p.name }), text: this.t("newKey"), onclick: () => this._connect(p.id, { fresh: true }) });
     } else {
       go = h("button", { type: "button", class: "primary go", part: "connect-button", id: goId, disabled: !av.ok || !!this._busy,
-        "aria-label": this.t(saved ? "useSavedTo" : isKey ? "saveKeyTo" : "connectTo", { name: p.name }),
-        text: this.t(saved ? "useSaved" : isKey ? "saveKey" : "connect"), onclick: () => this._connect(p.id) });
+        "aria-label": this.t(saved && !this._simple() ? "useSavedTo" : isKey ? "saveKeyTo" : "connectTo", { name: p.name }),
+        text: this.t(saved && !this._simple() ? "useSaved" : isKey ? "saveKey" : "connect"), onclick: () => this._connect(p.id) });
     }
 
     let regions = null;
@@ -420,8 +513,10 @@ export class ConnectLlmProviderElement extends HTMLElement {
       why ? h("p", { class: "why", text: why }) : null,
       on ? null : regions,
       expired && !busy ? h("p", { class: "note", text: this.t("savedExpired", { name: p.name }) }) : null,
-      saved && !busy ? h("p", { class: "note", text: this.t(isKey ? "savedPastedHere" : "savedKeyHere", { name: p.name, hint: keyHint(saved.key) }) }) : null,
-      saved && !busy ? h("button", { type: "button", class: "link", id: `${this._id}-new-${p.id}`, disabled: !av.ok || !!this._busy,
+      // simple shows no encryption form, so it says nothing about a locked key either.
+      !saved && !on && !busy && !this._simple() && this._store.load().profiles.some((x) => x.locked && x.provider === p.id) ? h("p", { class: "note", text: this.t("savedLocked", { name: p.name }) }) : null,
+      saved && !busy && !this._simple() ? h("p", { class: "note", text: this.t(isKey ? "savedPastedHere" : "savedKeyHere", { name: p.name, hint: keyHint(saved.key) }) }) : null,
+      saved && !busy && !this._simple() ? h("button", { type: "button", class: "link", id: `${this._id}-new-${p.id}`, disabled: !av.ok || !!this._busy,
         "aria-label": this.t(isKey ? "otherKeyTo" : "newKeyTo", { name: p.name }), text: this.t(isKey ? "otherKey" : "newKey"),
         onclick: () => (isKey ? this._forgetForPaste(saved) : this._connect(p.id, { fresh: true })) }) : null,
       on || busy || saved || !av.ok ? null : isKey ? this._keyField(p) : this._limitsFor(p),
@@ -513,15 +608,16 @@ export class ConnectLlmProviderElement extends HTMLElement {
     // Models that answered 429 or 503 are left out until their wait is over; the one in use
     // stays, marked, so the visitor sees why it fails.
     const busyUntil = modelBusyUntil(p.router, p.model);
+    // Only models that answered this key are listed (and the one in use).
     const models = [...new Set([p.model, ...(this._models[p.id] || [])].filter(Boolean))]
-      .filter((m) => m === p.model || !modelBusyUntil(p.router, m));
+      .filter((m) => m === p.model || (modelWorks(p.router, m) && !modelBusyUntil(p.router, m))).sort();
     const next = nextModelReturn();
     clearTimeout(this._modelTimer);
     if (next) this._modelTimer = setTimeout(() => this._render(), Math.min(next - Date.now() + 500, 2 ** 31 - 1));
     const limit = this._limits[p.id] || p.limit;
     const reset = this._resets[p.id] || p.limitReset;
     const selId = `${this._id}-model`;
-    const expires = p.expiresAt ? new Date(p.expiresAt) : null;
+    const expires = p.expiresAt && !this._simple() ? new Date(p.expiresAt) : null;
     return h("div", { class: "more", part: "connected-details" },
       limit || expires ? h("p", { class: "lim" },
         limit ? [`${this.t("limit")} `, limit, reset ? ` ${this.t("limitResets", { period: this.t(`reset.${reset}`) })}` : null] : null,
@@ -531,12 +627,15 @@ export class ConnectLlmProviderElement extends HTMLElement {
         h("span", { class: "sel" },
           h("select", { id: selId, onchange: (e) => this._setModel(e.target.value) }, models.map((m) => h("option", { value: m, text: m === p.model && busyUntil ? `${m} ${this.t("modelBusyTag")}` : m, selected: m === p.model }))),
           icon("more"))),
+      this._verifying && !this._simple() ? h("p", { class: "note", text: this.t("checkingModels") }) : null,
+      !this._verifying && this._unchecked[p.id] && !this._simple()
+        ? h("button", { type: "button", class: "link", id: `${this._id}-more-models`, text: this.t("moreModels"), onclick: () => this._moreModels() }) : null,
       busyUntil ? h("p", { class: "why", role: "status", text: this.t("modelBusy", { model: p.model, name: prov?.name || p.name, minutes: Math.max(1, Math.ceil((busyUntil - Date.now()) / 60000)) }) }) : null,
       h("div", { class: "row" },
-        h("button", { type: "button", id: `${this._id}-test`, text: this.t("test"), onclick: () => this._runTest() }),
+        this._simple() ? null : h("button", { type: "button", id: `${this._id}-test`, text: this.t("test"), onclick: () => this._runTest({ probe: true }) }),
         h("button", { type: "button", class: "danger", id: `${this._id}-disconnect`, text: this.t("disconnect"), onclick: () => this._disconnect() })),
       h("p", { class: "result", id: `${this._id}-result`, role: "status", "aria-live": "polite", hidden: true }),
-      h("p", { class: "note", text: this.t("disconnectNote") }));
+      this._simple() ? null : h("p", { class: "note", text: this.t("disconnectNote") }));
   }
 
   // Removing a key here also deletes it at the provider where the provider lets a key
@@ -604,12 +703,86 @@ export class ConnectLlmProviderElement extends HTMLElement {
         onclick: () => { this._confirmClear = true; this._render(); this._root.getElementById(`${this._id}-clear-yes`)?.focus(); } });
     return h("section", { class: "saved", part: "saved-list", "aria-labelledby": titleId },
       h("h3", { id: titleId, text: this.t("savedTitle") }),
+      this._vaultBox(profiles),
       profiles.length ? list : h("p", { class: "empty", text: this.t("savedEmpty") }), forget);
+  }
+
+  // Encrypted saved keys, when the site offers them (the encryption attribute): turn it on
+  // with a passphrase, unlock on each visit, lock, or turn it off.
+  _vaultBox(profiles) {
+    const state = this._store.encryption?.() || "off";
+    if (!this.hasAttribute("encryption") && state === "off") return null;
+    const id = (x) => `${this._id}-vault-${x}`;
+    const pass = (name, label, auto) => h("label", { class: "field", for: id(name) }, label,
+      h("input", { id: id(name), class: "key", type: "password", autocomplete: auto, spellcheck: "false" }));
+    const val = (name) => this._root.getElementById(id(name))?.value || "";
+    const busy = this._vaultBusy;
+    const run = async (fn) => {
+      this._vaultBusy = true;
+      this._vaultError = "";
+      this._render();
+      try { await fn(); } catch (e) { this._vaultError = e.message || String(e); }
+      this._vaultBusy = false;
+      this._render();
+    };
+    const err = this._vaultError ? h("p", { class: "why", role: "alert", text: this._vaultError }) : null;
+    const form = (kids, onsubmit) => h("form", { class: "keybox", part: "vault", onsubmit: (e) => { e.preventDefault(); onsubmit(); } }, ...kids);
+
+    if (state === "locked") {
+      return form([
+        h("p", { class: "note", text: this.t("vaultLocked") }),
+        pass("unlock", this.t("vaultPassphrase"), "current-password"), err,
+        h("button", { type: "submit", class: "primary", id: id("unlock-go"), disabled: busy, text: this.t(busy ? "vaultWorking" : "vaultUnlock") }),
+      ], () => { const pw = val("unlock"); return run(async () => {
+        if (!(await this._store.unlock(pw))) throw new Error(this.t("vaultWrong"));
+        const sel = this._store.selected();
+        if (sel?.key) this._store.applyToTab(sel);
+        this._test = null;
+        this.dispatchEvent(new CustomEvent("llm-unlock", { bubbles: true, composed: true }));
+      }); });
+    }
+    if (state === "unlocked") {
+      if (this._vaultMode === "off") {
+        return form([
+          h("p", { class: "note", text: this.t("vaultOffNote") }),
+          pass("off", this.t("vaultPassphrase"), "current-password"), err,
+          h("div", { class: "row" },
+            h("button", { type: "submit", class: "danger-outline", id: id("off-go"), disabled: busy, text: this.t(busy ? "vaultWorking" : "vaultTurnOff") }),
+            h("button", { type: "button", text: this.t("cancel"), onclick: () => { this._vaultMode = ""; this._vaultError = ""; this._render(); } })),
+        ], () => { const pw = val("off"); return run(async () => {
+          if (!(await this._store.disableEncryption(pw))) throw new Error(this.t("vaultWrong"));
+          this._vaultMode = "";
+        }); });
+      }
+      return h("div", { class: "keybox", part: "vault" },
+        h("p", { class: "note", text: this.t("vaultOn") }),
+        h("div", { class: "row" },
+          h("button", { type: "button", id: id("lock"), text: this.t("vaultLock"), onclick: () => { this._store.lock(); this._test = null; this._notice = null; this._render(); } }),
+          h("button", { type: "button", class: "link", id: id("off"), text: this.t("vaultStop"), onclick: () => { this._vaultMode = "off"; this._render(); this._root.getElementById(id("off"))?.focus(); } })));
+    }
+    if (this._vaultMode !== "on") {
+      return h("button", { type: "button", class: "link", id: id("start"), text: this.t("vaultStart"),
+        onclick: () => { this._vaultMode = "on"; this._render(); this._root.getElementById(id("new"))?.focus(); } });
+    }
+    return form([
+      h("p", { class: "note", text: this.t("vaultStartNote") }),
+      pass("new", this.t("vaultNew"), "new-password"),
+      pass("again", this.t("vaultAgain"), "new-password"), err,
+      h("div", { class: "row" },
+        h("button", { type: "submit", class: "primary", id: id("on-go"), disabled: busy, text: this.t(busy ? "vaultWorking" : "vaultTurnOn") }),
+        h("button", { type: "button", text: this.t("cancel"), onclick: () => { this._vaultMode = ""; this._vaultError = ""; this._render(); } })),
+    ], () => { const a = val("new"); const b = val("again"); return run(async () => {
+      if (a.length < 8) throw new Error(this.t("vaultShort"));
+      if (a !== b) throw new Error(this.t("vaultMismatch"));
+      await this._store.enableEncryption(a, this._vaultOptions || {});
+      this._vaultMode = "";
+    }); });
   }
 }
 
 /** Register <connect-llm-provider> (or another tag name). Safe to call twice. */
 export function defineConnectLlmProvider(tag = "connect-llm-provider") {
+  // Spec: Custom Elements (customElements.define)
   if (!customElements.get(tag)) customElements.define(tag, class extends ConnectLlmProviderElement {});
   return customElements.get(tag);
 }

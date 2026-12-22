@@ -11,6 +11,7 @@
 
 export const CSS = `
 :host {
+  // Spec: CSS light-dark() (colors follow color-scheme)
   --llm-bg: light-dark(#f8f9fb, #111415);
   --llm-surface: light-dark(#ffffff, #191c1e);
   --llm-surface-2: light-dark(#f2f4f6, #222628);
@@ -44,6 +45,7 @@ export const CSS = `
   font: 400 15px/1.45 var(--llm-font);
   -webkit-font-smoothing: antialiased;
 }
+// Spec: CSS light-dark() (the theme attribute sets color-scheme)
 :host([theme="auto"]) { color-scheme: light dark; }
 :host([theme="light"]) { color-scheme: light; }
 :host([theme="dark"]) { color-scheme: dark; }
@@ -102,6 +104,10 @@ button.link:hover:not(:disabled) { background: none; color: var(--llm-accent-hov
 .notice[data-tone="bad"] button.retry { background: var(--llm-bad); border-color: var(--llm-bad); color: var(--llm-on-bad); }
 
 .tiles { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+/* layout="horizontal": the provider cards side by side, as many as fit, and the panel as
+   wide as its container allows. */
+:host([layout="horizontal"]) { max-width: none; }
+:host([layout="horizontal"]) .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); align-items: start; }
 .tile { container-type: inline-size; background: var(--llm-surface); border: 1px solid var(--llm-line); border-radius: calc(var(--llm-radius) * .83);
   padding: 14px; display: flex; flex-direction: column; gap: 12px; transition: border-color .12s ease-out; }
 .tile.on { border-color: var(--llm-accent); }
@@ -178,6 +184,7 @@ let sheet = null;
 export function sharedSheet() {
   if (sheet !== null) return sheet || null;
   try {
+    // Spec: Constructable stylesheets
     sheet = new CSSStyleSheet();
     sheet.replaceSync(CSS);
   } catch {

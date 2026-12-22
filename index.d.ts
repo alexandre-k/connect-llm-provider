@@ -17,6 +17,10 @@ export interface Profile {
   limitReset?: "daily" | "weekly" | "monthly";
   runner: boolean;
   updatedAt: string;
+  /** The key, encrypted, when encryption is on. */
+  sealed?: { iv: string; ct: string };
+  /** true when the key is encrypted and not unlocked in this tab (key is then ""). */
+  locked?: boolean;
 }
 export type PublicSetup = Omit<Profile, "key"> & { hasKey: boolean; keyHint: string };
 
@@ -34,8 +38,18 @@ export interface Store {
   clear(): ReturnType<Store["load"]>;
   select(id: string): ReturnType<Store["load"]>;
   applyToTab(setup: { key?: string; router?: string; model?: string } | null): void;
-  /** The setup this tab uses, or null when none (or an empty one) is pinned. */
+  /** The setup this tab uses, or null when none (or an empty one) is pinned, or its key is locked. */
   active(): { key: string; router: string; model: string } | null;
+  /** Encrypted saved keys: "off", "locked" (passphrase not given in this tab) or "unlocked". */
+  encryption(): "off" | "locked" | "unlocked";
+  /** Encrypt every saved key, and every key saved from now on, with a passphrase (PBKDF2-SHA-256 + AES-GCM). */
+  enableEncryption(passphrase: string, opts?: { iterations?: number }): Promise<void>;
+  /** Unlock the saved keys in this tab. false for a wrong passphrase. */
+  unlock(passphrase: string): Promise<boolean>;
+  /** Forget the decrypted keys in this tab and stop using the setup here. */
+  lock(): void;
+  /** Save the keys without encryption again. false for a wrong passphrase. */
+  disableEncryption(passphrase: string): Promise<boolean>;
 }
 export function createStore(options?: Partial<StoreNames> & { local?: Storage; session?: Storage }): Store;
 export function guessName(p: { router?: string; model?: string }): string;
@@ -60,6 +74,8 @@ interface ProviderBase {
   id: string; name: string; by?: string; fact?: string; router: string; model: string;
   keyPrefix?: string; manageUrl?: string; site?: string; regions?: Region[]; lifetimeMs: number;
   keyOptions?: KeyOptions;
+  /** Defaults of earlier versions. A saved key with one of these moves to `model`. */
+  retiredModels?: string[];
   routerForKey?(key: string): string;
   describeKey?(ctx: { key: string; router: string; fetch: typeof fetch }): Promise<{ limit?: string; limitReset?: LimitReset } | null>;
   /** Whether a saved key still works. Without it, the key is tried on `router`/models. */
@@ -115,8 +131,14 @@ export function clearModelBusy(router: string, model: string): void;
 export function modelBusyUntil(router: string, model: string): number;
 export function nextModelReturn(): number;
 export function retryAfterMs(response: Response): number | undefined;
-/** 429 or 503 marks the setup's model busy (for its Retry-After); a success clears it. */
+/** 429 or 5xx marks the setup's model busy (for its Retry-After), 402 or 404 for an hour; a success notes it as working. */
 export function reportModelResult(setup: { router: string; model: string } | null, response: Response): boolean;
+/** Ask a model for a few tokens: notes it as working, or busy (429, 5xx) or left out for an hour (other errors). */
+export function checkModel(setup: { key?: string; router: string; model: string }, opts?: { providers?: Provider[]; fetch?: typeof fetch; timeoutMs?: number }): Promise<{ ok: boolean; status?: number; reason?: "unreachable" }>;
+/** Note that a model answered, so the panel lists it for a few hours. */
+export function markModelWorks(router: string, model: string): void;
+/** Whether a model answered a check or a call in the last few hours. */
+export function modelWorks(router: string, model: string): boolean;
 /** POST {router}/chat/completions with the setup's key, model and headers, and report the result. */
 export function callModel(setup: { key?: string; router: string; model: string }, body: Record<string, unknown>, opts?: { providers?: Provider[]; fetch?: typeof fetch; signal?: AbortSignal }): Promise<Response>;
 export const MODEL_STATUS_EVENT: "llm-model-status";
@@ -135,7 +157,7 @@ export function openrouter(opts?: { model?: string; limit?: string | null; expir
 export function packetwraithPay(opts: { app: string; wallet?: string; router?: string; model?: string; services?: string[] }): PopupProvider;
 export function defaultProviders(): Provider[];
 
-// Optional providers (none is in defaultProviders()). See README "More providers".
+// Optional providers (none is in defaultProviders()). See docs/guide.md, "More providers".
 /** NanoGPT: no registration. The visitor sets a daily, weekly or monthly cap on NanoGPT's consent screen. */
 export function nanogpt(opts?: { model?: string; scope?: string }): RedirectProvider;
 /** Poe: register a client at poe.com/api/clients and pass its ID. */
@@ -204,8 +226,10 @@ export function startPopup(provider: PopupProvider, opts?: { store?: Store }): P
 export function checkAddress(value: string, opts?: { key?: string }):
   | { ok: true; url: string }
   | { ok: false; reason: "empty" | "invalid" | "scheme" | "mixed" | "key-in-url" };
+/** Whether a model can answer a chat: false for picture, sound and embedding models. Takes an id or a /models entry. */
+export function isChatModel(model: string | { id?: string; name?: string; type?: string; modality?: string; output_modalities?: string[]; architecture?: { modality?: string; output_modalities?: string[] } }): boolean;
 export function testConnection(router: string, key?: string, opts?: { fetch?: typeof fetch; timeoutMs?: number; headers?: Record<string, string> }):
-  Promise<{ ok: boolean; status?: number; ms?: number; models: string[]; reason?: "refused" | "unreachable" | "http" }>;
+  Promise<{ ok: boolean; status?: number; ms?: number; models: string[]; prices?: Record<string, number>; reason?: "refused" | "unreachable" | "http" }>;
 
 export interface SpecCheck {
   id: "key-not-in-url" | "key-not-in-cookie" | "key-matches-router" | "profiles-deletable" | "secure-context" | "not-framed" | "no-third-party-scripts" | "csp" | string;

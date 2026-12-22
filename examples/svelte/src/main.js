@@ -1,6 +1,6 @@
 import { mount } from "svelte";
 import { createStore, defineConnectLlmProvider, finishSignIn } from "connect-llm-provider";
-import { providers } from "./providers.js";
+import { providers } from "./showcase.js";
 import App from "./App.svelte";
 
 // First, on every load and before Svelte mounts: finish a sign-in coming back from the

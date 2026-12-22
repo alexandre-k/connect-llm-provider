@@ -211,6 +211,7 @@ function isWindowState(state) {
 // Write the pending sign-in synchronously, before any window opens: a browser copies this
 // tab's sessionStorage into a window it opens at that moment, so the window then holds
 // the verifier and can finish the sign-in itself if this tab has gone.
+// Spec: RFC 7636 §4.1 (a fresh verifier per sign-in, kept in this tab); RFC 6749 §10.12 and RFC 9700 §4.7 (one-time state)
 function writePending(provider, { regionId, mode }) {
   const region = provider.regions?.find((r) => r.id === regionId) || provider.regions?.[0];
   const pending = {
@@ -242,10 +243,12 @@ function switchToRedirect(pending) {
 }
 
 // The client ID a provider registered for this site, or the site's own origin (Otari).
+// Spec: Otari provider guide (the site's origin is its client ID); CIMD draft (a metadata document URL may be the client ID)
 function clientIdFor(provider) {
   return typeof provider.clientId === "string" && provider.clientId ? provider.clientId : location.origin;
 }
 
+// Spec: RFC 6749 §4.1.1 (authorization request); RFC 7636 §4.3 (code_challenge sent); RFC 9700 §4.1 (exact redirect URI)
 async function authorizeUrl(provider, pending, { siteName, limit, expiration, limitReset }) {
   const region = provider.regions?.find((r) => r.id === pending.regionId) || provider.regions?.[0];
   const challenge = await challengeFor(pending.verifier);
@@ -310,7 +313,9 @@ function reuseSaved(provider, saved, { store, fetch: fetchFn }) {
     if (check.limit) details.limit = check.limit;
     if (check.expiresAt) details.expiresAt = check.expiresAt;
     if (check.limitReset) details.limitReset = check.limitReset;
-    const profile = store.upsert({ ...saved, ...details }, { select: true });
+    // A key saved with a default model the provider has since retired gets the current one.
+    const model = (provider.retiredModels?.includes(saved.model) || !isChatModel(saved.model)) && provider.model ? provider.model : saved.model;
+    const profile = store.upsert({ ...saved, ...details, model }, { select: true });
     if (profile) store.applyToTab(profile);
     resolveDone(profile ? { ...base, status: "connected", reused: true, profile } : { ...base, status: "failed", code: "save_failed" });
   });
@@ -379,6 +384,7 @@ function startRedirectSignIn(provider, opts) {
         finish(await completeCallback(provider, pending, params, { store, fetch: fetchFn, revokeReplaced: opts.revokeReplaced }));
       };
       try {
+        // Spec: HTML messaging (BroadcastChannel, same origin only)
         const channel = new BroadcastChannel(CHANNEL);
         channel.onmessage = (ev) => {
           if (ev.data?.type === "callback") onCallback(ev.data.search, (m) => channel.postMessage({ type: "ack", ...m }));
@@ -386,6 +392,7 @@ function startRedirectSignIn(provider, opts) {
         listeners.push(() => channel.close());
       } catch {}
       const onMessage = (ev) => {
+        // Spec: HTML messaging (postMessage: check the sender's origin); RFC 9700 §4.17
         if (ev.origin !== location.origin || ev.data?.type !== "connect-llm-provider:callback") return;
         onCallback(ev.data.search, (m) => { try { ev.source?.postMessage({ type: "connect-llm-provider:ack", ...m }, location.origin); } catch {} });
       };
@@ -440,6 +447,7 @@ export async function startRedirect(provider, opts = {}) {
 
 // Put the address back as it was before the sign-in, so the code leaves the address bar
 // (and the history entry) before any network call.
+// Spec: RFC 9700 §4.2.4 and §4.3.1 (the code leaves the address bar and history before any network call)
 function restoreAddress(pending, params) {
   let address;
   if (pending && location.pathname === pending.path) {
@@ -458,15 +466,19 @@ async function completeCallback(provider, pending, params, { store, fetch: fetch
   const code = params.get("code") || "";
   const error = params.get("error") || "";
   if (!code) {
+    // Spec: RFC 6749 §4.1.2.1 (error and error_description in the reply)
     if (error === "access_denied") return { ...base, status: "cancelled", code: "denied" };
     return { ...base, status: "cancelled", code: "cancelled", reason: params.get("error_description") || undefined };
   }
+  // Spec: RFC 6749 §10.12 and RFC 9700 §4.7 (state must match)
   if (params.get("state") !== pending.state) return { ...base, status: "failed", code: "state_mismatch" };
+  // Spec: RFC 9207 §2.4 (the issuer in the reply must be the one asked)
   if (provider.checkReply(params, region)) return { ...base, status: "failed", code: "wrong_issuer" };
   if (Date.now() - pending.startedAt > provider.lifetimeMs) return { ...base, status: "failed", code: "expired" };
   let key;
   let details = {};
   try {
+    // Spec: RFC 6749 §4.1.3 (code swapped at the token endpoint); RFC 7636 §4.5 (code_verifier sent)
     const got = await provider.exchange({
       code,
       verifier: pending.verifier,
@@ -573,6 +585,7 @@ function relay(search, state, waitMs) {
       channel.onmessage = (ev) => { if (ev.data?.type === "ack" && ev.data.state === state) done(true); };
       channel.postMessage({ type: "callback", search });
     } catch {}
+    // Spec: HTML messaging (postMessage to this exact origin only)
     try { globalThis.opener?.postMessage({ type: "connect-llm-provider:callback", search }, location.origin); } catch {}
     // Last resort for browsers without BroadcastChannel and windows cut off from their
     // opener. The code is single-use and useless without the opening tab's verifier.
@@ -600,6 +613,7 @@ function startPopupSignIn(provider, { store = createStore(), fetch: fetchFn, rev
       resolve(r);
     };
     const onMessage = (ev) => {
+      // Spec: HTML messaging (only the wallet's exact origin and window); RFC 9700 §4.17
       if (ev.origin !== provider.origin || ev.source !== win) return;
       const key = provider.accept(ev.data);
       if (!key) return;
@@ -650,6 +664,7 @@ function saveConnected(store, provider, key, region, { fetch: fetchFn, revokeRep
  * Revoke a key at the provider, where the provider lets a key revoke itself (Otari).
  * Resolves true when revoked, false when the provider can't or refused.
  */
+// Spec: RFC 7009 §2 (revoke a key where the provider offers it)
 export async function revokeKey(provider, profile, { fetch: fetchFn = globalThis.fetch?.bind(globalThis) } = {}) {
   if (!provider?.revokeKey || !profile?.key) return false;
   try {
@@ -692,6 +707,22 @@ export function checkAddress(value, { key = "" } = {}) {
  * @param {{fetch?: typeof fetch, timeoutMs?: number}} [opts]
  * @returns {Promise<{ok: boolean, status?: number, ms?: number, models: string[], reason?: "refused"|"unreachable"|"http"}>}
  */
+// Models that make pictures, sound or embeddings can't answer a chat, so the list leaves
+// them out: by what the provider says the model outputs, and else by well-known names.
+const NOT_CHAT = /(^|[/:_-])(image|images|banana|dall-?e|gpt-image|flux|imagen|sora|veo|tts|whisper|transcribe|embed|embedding|embeddings|moderation|stable-diffusion|sdxl|seedream|recraft|ideogram|kling|lyria|music)([/:._-]|\d|$)/i;
+// Spec: OpenRouter models API (architecture.output_modalities); NanoGPT models API
+export function isChatModel(m) {
+  if (typeof m === "string") return !NOT_CHAT.test(m);
+  const id = m?.id || m?.name || "";
+  const out = m?.architecture?.output_modalities || m?.output_modalities;
+  if (Array.isArray(out) && out.length && !out.includes("text")) return false;
+  const modality = m?.architecture?.modality || m?.modality;
+  if (typeof modality === "string" && modality.includes("->") && !modality.split("->")[1].includes("text")) return false;
+  if (typeof m?.type === "string" && /^(image|embedding|embeddings|audio|video|moderation|tts|stt)$/i.test(m.type)) return false;
+  return !NOT_CHAT.test(id);
+}
+
+// Spec: OpenAI chat completions API (GET /models); Fetch CORS (credentials omitted)
 export async function testConnection(router, key = "", { fetch: fetchFn = globalThis.fetch?.bind(globalThis), timeoutMs = 15000, headers: extra = {} } = {}) {
   const t0 = performance.now();
   const headers = { ...extra, ...(key ? { Authorization: `Bearer ${key}` } : {}) };
@@ -709,8 +740,21 @@ export async function testConnection(router, key = "", { fetch: fetchFn = global
   let body = null;
   try { body = await r.json(); } catch {}
   const list = Array.isArray(body?.data) ? body.data : Array.isArray(body?.models) ? body.models : [];
-  const models = list.map((m) => (typeof m === "string" ? m : m?.id || m?.name || "")).filter(Boolean).map((m) => m.replace(/^models\//, ""));
-  return { ok: true, status: r.status, ms, models: [...new Set(models)].sort() };
+  // A model the provider marks unavailable (NanoGPT's paused ones: available false) is left out.
+  // Spec: NanoGPT models API (available: false marks a paused model)
+  const usable = list.filter((m) => isChatModel(m) && m?.available !== false);
+  const idOf = (m) => (typeof m === "string" ? m : m?.id || m?.name || "").replace(/^models\//, "");
+  const models = [...new Set(usable.map(idOf).filter(Boolean))].sort();
+  // What a check needs to try free and cheap models first: the price per million tokens
+  // where the list gives one (OpenRouter's and NanoGPT's do).
+  const prices = {};
+  for (const m of usable) {
+    const id = idOf(m);
+    const pr = m?.pricing;
+    const total = pr ? Number(pr.prompt || 0) + Number(pr.completion || 0) : NaN;
+    if (id && Number.isFinite(total)) prices[id] = total;
+  }
+  return { ok: true, status: r.status, ms, models, prices };
 }
 
 /**
@@ -719,6 +763,7 @@ export async function testConnection(router, key = "", { fetch: fetchFn = global
  * key, or a provider that refuses this page, is never saved.
  * @returns {Promise<{providerId: string, status: "connected", profile: object, models: string[]} | {providerId: string, status: "error", code: string, httpStatus?: number}>}
  */
+// Spec: OpenAI chat completions API (a pasted key is checked with GET /models before it is saved)
 export async function connectWithKey(provider, key, { store = createStore(), fetch: fetchFn } = {}) {
   const k = String(key || "").trim();
   if (!k || /\s/.test(k)) return { providerId: provider.id, status: "error", code: "key_empty" };
