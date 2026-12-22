@@ -418,7 +418,8 @@ export class ConnectLlmProviderElement extends HTMLElement {
       h("ul", { class: "tiles", "aria-label": this.t("providersLabel") }, this._providers.map((p) => this._tile(p))),
       h("slot", { name: "after-account" }),
       h("slot", { name: "after-providers" }),
-      this.hasAttribute("hide-saved") ? null : this._saved(),
+      // simple leaves out the saved list too: Connect still uses a saved key.
+      this.hasAttribute("hide-saved") || this._simple() ? null : this._saved(),
       this.hasAttribute("hide-footer") ? null : h("footer", { class: "foot", part: "footer" }, h("p", { text: this.t("privacy") })));
     this._root.replaceChildren(...[...this._root.childNodes].filter((n) => n.nodeName === "STYLE"), panel);
     this._paintTest();

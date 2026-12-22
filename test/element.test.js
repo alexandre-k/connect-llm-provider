@@ -465,6 +465,7 @@ describe("<connect-llm-provider>", () => {
     el.showResult({ status: "connected", providerId: "openrouter", profile: p, reused: true });
     expect(byId(el, "go-openrouter")).toBe(null); // no Replace key
     expect($(el, ".more").textContent).not.toContain("Disconnect stops using");
+    expect($(el, ".saved")).toBe(null); // no "Saved in this browser" list
   });
 
   test("simple: no Test button, no 'working' line, no expiry or provider note; the model is checked once per tab", async () => {
