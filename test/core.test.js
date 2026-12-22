@@ -36,7 +36,7 @@ beforeEach(() => {
 
 const { createStore, keyHint } = await import("../src/store.js");
 const { otari, openrouter, packetwraithPay, providerForKey } = await import("../src/providers.js");
-const { startRedirect, startSignIn, finishSignIn, checkAddress, testConnection, startPopup } = await import("../src/connect.js");
+const { startRedirect, startSignIn, finishSignIn, checkAddress, testConnection, startPopup, keyOptionsFor, savedKeyFor, checkSavedKey, revokeKey } = await import("../src/connect.js");
 const { specChecks } = await import("../src/spec.js");
 const { messageFor } = await import("../src/strings.js");
 
@@ -290,9 +290,189 @@ describe("sign-in in a new window", () => {
   });
 });
 
+describe("a sign-in window cut off from the tab that opened it", () => {
+  // Two tabs of one site: localStorage is shared, sessionStorage is each tab's own, and a
+  // "storage" event reaches the other tab. No BroadcastChannel, no window.opener.
+  function twoTabs() {
+    const listeners = new Set();
+    class SharedStorage extends MemoryStorage {
+      setItem(k, v) { const old = this.getItem(k); super.setItem(k, v); for (const f of [...listeners]) queueMicrotask(() => f({ key: k, oldValue: old, newValue: String(v) })); }
+      removeItem(k) { const old = this.getItem(k); super.removeItem(k); for (const f of [...listeners]) queueMicrotask(() => f({ key: k, oldValue: old, newValue: null })); }
+    }
+    globalThis.localStorage = new SharedStorage();
+    globalThis.BroadcastChannel = undefined;
+    globalThis.opener = null;
+    globalThis.addEventListener = (t, f) => { if (t === "storage") listeners.add(f); };
+    globalThis.removeEventListener = (t, f) => listeners.delete(f);
+    const openerSession = new MemoryStorage();
+    globalThis.sessionStorage = openerSession;
+    return { openerSession, listeners };
+  }
+
+  test("the pending sign-in is saved before the window opens, so a copied sessionStorage holds it", async () => {
+    let atOpen = null;
+    globalThis.open = () => { atOpen = sessionStorage.getItem("connect-llm-provider-pending-v1"); return { location: { href: "" }, close() {} }; };
+    startSignIn(otari(), { regionId: "us", reuse: false });
+    expect(JSON.parse(atOpen).mode).toBe("popup");
+    expect(JSON.parse(atOpen).verifier.length).toBe(43);
+  });
+
+  test("the window is recognised and hands the code back through localStorage, and the opening tab closes it", async () => {
+    const { openerSession } = twoTabs();
+    const win = { location: { href: "" }, closed: false, close() { this.closed = true; } };
+    globalThis.open = () => win;
+    const o = otari();
+    const store = createStore();
+    const fakeFetch = async () => new Response(JSON.stringify({ access_token: "otk_v1_viastorage1" }), { status: 200 });
+    const handle = startSignIn(o, { regionId: "us", store, fetch: fakeFetch, reuse: false });
+    await new Promise((r) => setTimeout(r, 20));
+    const state = new URL(win.location.href).searchParams.get("state");
+    // The window: a fresh sessionStorage (the browser copied nothing).
+    globalThis.sessionStorage = new MemoryStorage();
+    setPage(`https://news.example.org/story/1?code=c9&state=${encodeURIComponent(state)}&iss=https%3A%2F%2Fapi.otari.ai`);
+    globalThis.close = () => {};
+    const relayed = await finishSignIn({ providers: [o], store, relayWaitMs: 500, fetch: async () => { throw new Error("the window must not swap the code"); } });
+    expect(relayed.status).toBe("relayed");
+    expect(relayed.closed).toBe(false);
+    // The code left the window's address before anything else.
+    expect(location.search).toBe("");
+    globalThis.sessionStorage = openerSession;
+    const r = await handle.done;
+    expect(r.status).toBe("connected");
+    expect(store.active().key).toBe("otk_v1_viastorage1");
+    expect(win.closed).toBe(true);
+    expect(localStorage.getItem("connect-llm-provider-reply-v1")).toBe(null);
+    expect(localStorage.getItem("connect-llm-provider-windows-v1")).toBe(null);
+  });
+
+  test("with the opening tab gone, the window finishes the sign-in itself", async () => {
+    const { listeners } = twoTabs();
+    const win = { location: { href: "" }, close() {} };
+    globalThis.open = () => win;
+    const o = otari();
+    startSignIn(o, { regionId: "us", reuse: false });
+    await new Promise((r) => setTimeout(r, 20));
+    const state = new URL(win.location.href).searchParams.get("state");
+    // The window got a copy of the opening tab's sessionStorage; that tab has closed.
+    const copy = new MemoryStorage();
+    copy.setItem("connect-llm-provider-pending-v1", sessionStorage.getItem("connect-llm-provider-pending-v1"));
+    listeners.clear(); // the opening tab is gone
+    globalThis.sessionStorage = copy;
+    setPage(`https://news.example.org/story/1?code=c2&state=${encodeURIComponent(state)}&iss=https%3A%2F%2Fapi.otari.ai`);
+    const store = createStore();
+    const r = await finishSignIn({ providers: [o], store, relayWaitMs: 50, fetch: async () => new Response(JSON.stringify({ access_token: "otk_v1_alone12345" }), { status: 200 }) });
+    expect(r.status).toBe("connected");
+    expect(store.active().key).toBe("otk_v1_alone12345");
+  });
+});
+
+describe("reusing a saved key", () => {
+  test("a working saved key is used again: no window, no new key", async () => {
+    const store = createStore();
+    store.upsert({ provider: "otari", key: "otk_v1_kept123456", router: "https://api.otari.ai/api/v1", model: "m" }, { select: false });
+    let opened = false;
+    globalThis.open = () => { opened = true; return null; };
+    const r = await startSignIn(otari(), { regionId: "us", store, fetch: async () => new Response(JSON.stringify({ data: [] }), { status: 200 }) }).done;
+    expect(r.status).toBe("connected");
+    expect(r.reused).toBe(true);
+    expect(opened).toBe(false);
+    expect(store.active().key).toBe("otk_v1_kept123456");
+  });
+
+  test("an EU key is not reused for the US account", () => {
+    const store = createStore();
+    store.upsert({ provider: "otari", key: "otk_v1_eu_x123456", router: "https://eu.api.otari.ai/api/v1" }, { select: false });
+    expect(savedKeyFor(otari(), { store, regionId: "us" })).toBe(null);
+    expect(savedKeyFor(otari(), { store, regionId: "eu" }).key).toBe("otk_v1_eu_x123456");
+  });
+
+  test("a refused saved key is removed and the result says so", async () => {
+    const store = createStore();
+    store.upsert({ provider: "otari", key: "otk_v1_gone123456", router: "https://api.otari.ai/api/v1" }, { select: false });
+    const r = await startSignIn(otari(), { regionId: "us", store, fetch: async () => new Response("", { status: 401 }) }).done;
+    expect(r.code).toBe("saved_key_invalid");
+    expect(store.load().profiles.length).toBe(0);
+    expect(messageFor("saved_key_invalid", { name: "Otari" })).toContain("no longer works");
+  });
+
+  test("offline, the saved key is still used", async () => {
+    const store = createStore();
+    store.upsert({ provider: "otari", key: "otk_v1_maybe12345", router: "https://api.otari.ai/api/v1" }, { select: false });
+    const r = await startSignIn(otari(), { store, fetch: async () => { throw new TypeError("offline"); } }).done;
+    expect(r.reused).toBe(true);
+  });
+
+  test("reuse: false always opens a sign-in", async () => {
+    const store = createStore();
+    store.upsert({ provider: "openrouter", key: "sk-or-kept1234567", router: "https://openrouter.ai/api/v1" }, { select: false });
+    const win = { location: { href: "" }, close() {} };
+    globalThis.open = () => win;
+    startSignIn(openrouter(), { store, reuse: false });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(new URL(win.location.href).origin).toBe("https://openrouter.ai");
+  });
+
+  test("OpenRouter: an expired or spent key is not reused; limit and expiry are kept", async () => {
+    const o = openrouter();
+    const info = (data) => async () => new Response(JSON.stringify({ data }), { status: 200 });
+    expect((await checkSavedKey(o, { key: "sk-or-1", router: o.router }, { fetch: info({ limit: 5, limit_remaining: 0 }) })).valid).toBe(false);
+    expect((await checkSavedKey(o, { key: "sk-or-1", router: o.router }, { fetch: info({ expires_at: "2001-01-01T00:00:00Z" }) })).valid).toBe(false);
+    const ok = await checkSavedKey(o, { key: "sk-or-1", router: o.router }, { fetch: info({ limit: 5, limit_remaining: 4.5, expires_at: "2099-01-01T00:00:00Z" }) });
+    expect(ok).toEqual({ valid: true, limit: "$5.00", remaining: "$4.50", expiresAt: "2099-01-01T00:00:00Z" });
+    expect((await checkSavedKey(o, { key: "sk-or-1", router: o.router }, { fetch: async () => new Response("", { status: 401 }) })).valid).toBe(false);
+  });
+
+  test("a new Otari key that replaces a saved one revokes the old one", async () => {
+    const o = otari();
+    const store = createStore();
+    store.upsert({ provider: "otari", key: "otk_v1_old1234567", router: "https://api.otari.ai/api/v1" });
+    await startRedirect(o, { regionId: "us" });
+    const pending = JSON.parse(sessionStorage.getItem("connect-llm-provider-pending-v1"));
+    setPage(`https://news.example.org/story/1?code=abc&state=${pending.state}&iss=https%3A%2F%2Fapi.otari.ai`);
+    const calls = [];
+    const fakeFetch = async (url, init) => {
+      calls.push({ url, body: String(init.body) });
+      return url.endsWith("/token") ? new Response(JSON.stringify({ access_token: "otk_v1_new7654321" }), { status: 200 }) : new Response("", { status: 200 });
+    };
+    await finishSignIn({ providers: [o], store, fetch: fakeFetch });
+    expect(store.load().profiles.length).toBe(1);
+    expect(store.active().key).toBe("otk_v1_new7654321");
+    const revoke = calls.find((c) => c.url === "https://api.otari.ai/api/v1/oauth/apps/revoke");
+    expect(revoke.body).toContain("token=otk_v1_old1234567");
+    expect(await revokeKey(openrouter(), { key: "sk-or-x" })).toBe(false);
+  });
+});
+
+describe("spending limit and expiry for the new key", () => {
+  test("only values the provider takes are suggested", () => {
+    const o = otari();
+    expect(keyOptionsFor(o)).toEqual({ limit: "5", expiration: "30-days" });
+    expect(keyOptionsFor(o, { limit: "$12.345", expiration: "7-days" })).toEqual({ limit: "12.35", expiration: "7-days" });
+    expect(keyOptionsFor(o, { limit: "", expiration: "forever" })).toEqual({});
+    expect(keyOptionsFor(o, { limit: -1 })).toEqual({ expiration: "30-days" });
+    expect(keyOptionsFor(otari({ limit: null, expiration: null }))).toEqual({});
+    expect(keyOptionsFor(openrouter())).toEqual({});
+    expect(keyOptionsFor(packetwraithPay({ app: "news" }), { limit: "5" })).toEqual({});
+  });
+
+  test("Otari and OpenRouter sign-ins carry them", async () => {
+    await startRedirect(otari(), { limit: "20", expiration: "1-year" });
+    let url = new URL(globalThis.__assigned);
+    expect(url.searchParams.get("limit")).toBe("20");
+    expect(url.searchParams.get("expiration")).toBe("1-year");
+    await startRedirect(openrouter());
+    url = new URL(globalThis.__assigned);
+    expect(url.searchParams.has("limit")).toBe(false);
+    await startRedirect(openrouter({ limit: "3", expiration: "30-days" }));
+    url = new URL(globalThis.__assigned);
+    expect(url.searchParams.get("limit")).toBe("3");
+    expect(url.searchParams.get("expiration")).toBe("30-days");
+  });
+});
+
 describe("errors and spec checks", () => {
   test("every error code has a sentence", () => {
-    for (const code of ["denied", "cancelled", "popup_blocked", "state_mismatch", "wrong_issuer", "expired", "exchange_failed", "storage_blocked", "insecure", "framed", "no_popup", "save_failed", "something_new"]) {
+    for (const code of ["denied", "cancelled", "popup_blocked", "state_mismatch", "wrong_issuer", "expired", "exchange_failed", "storage_blocked", "insecure", "framed", "no_popup", "save_failed", "saved_key_invalid", "something_new"]) {
       const m = messageFor(code, { name: "Otari", site: "otari.ai", reason: "bad code" });
       expect(m.length > 10).toBe(true);
       expect(m.includes("{")).toBe(false);

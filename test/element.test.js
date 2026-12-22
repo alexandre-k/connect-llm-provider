@@ -127,7 +127,7 @@ describe("<connect-llm-provider>", () => {
     expect(status).toContain("goes to api.otari.ai");
     expect($(el, '.status a[href="https://otari.ai/dashboard#/keys"]').textContent).toContain("Manage this key on Otari");
     expect($(el, ".tile.on .badge").textContent).toBe("Connected");
-    expect(byId(el, "go-otari").textContent).toBe("Connect again");
+    expect(byId(el, "go-otari").textContent).toBe("Get a new key");
     expect(byId(el, "result").textContent).toContain("Connection is working.");
     const options = [...byId(el, "model").options].map((o) => o.value);
     expect(options).toEqual(["alibaba/qwen3.8-flash", "meta/llama-4"]);
@@ -135,8 +135,65 @@ describe("<connect-llm-provider>", () => {
     byId(el, "model").dispatchEvent(new Event("change"));
     expect(createStore().active().model).toBe("meta/llama-4");
     byId(el, "disconnect").click();
-    expect(createStore().load().profiles.length).toBe(0);
+    // Disconnect keeps the key saved, so Connect can use it again.
+    expect(createStore().load().profiles.length).toBe(1);
+    expect(createStore().active()).toBe(null);
     expect($(el, ".tile.on")).toBe(null);
+    expect(byId(el, "go-otari").textContent).toBe("Use saved key");
+    expect($(el, ".saved-here").textContent).toContain("A Otari key (…3456) is saved in this browser");
+  });
+
+  test("Connect with a saved key reuses it: no window, no new key", async () => {
+    const store = createStore();
+    store.upsert({ provider: "otari", key: "otk_v1_saved123456", router: "https://api.otari.ai/api/v1", model: "alibaba/qwen3.8-flash", name: "Otari" }, { select: false });
+    let opened = 0;
+    globalThis.open = () => { opened++; return { location: { href: "" }, close() {} }; };
+    const el = mount();
+    byId(el, "go-otari").click();
+    await tick(20);
+    expect(opened).toBe(0);
+    expect($(el, ".notice").textContent).toContain("with the key already saved in this browser. No new key was made.");
+    expect(createStore().active().key).toBe("otk_v1_saved123456");
+    expect(createStore().load().profiles.length).toBe(1);
+  });
+
+  test("a saved key the provider refuses is removed and says so; Get a new key opens the sign-in", async () => {
+    const store = createStore();
+    store.upsert({ provider: "otari", key: "otk_v1_dead123456", router: "https://api.otari.ai/api/v1", model: "m", name: "Otari" }, { select: false });
+    globalThis.fetch = async () => new Response("", { status: 401 });
+    const win = { location: { href: "" }, close() {} };
+    globalThis.open = () => win;
+    const el = mount();
+    byId(el, "go-otari").click();
+    await tick(20);
+    expect($(el, ".notice").textContent).toContain("no longer works");
+    expect(createStore().load().profiles.length).toBe(0);
+    byId(el, "retry").click();
+    await tick(20);
+    expect(new URL(win.location.href).origin).toBe("https://api.otari.ai");
+  });
+
+  test("the visitor picks the new key's spending limit and expiry", async () => {
+    const win = { location: { href: "" }, close() {} };
+    globalThis.open = () => win;
+    const el = mount();
+    const limit = byId(el, "limit-otari");
+    expect(limit.value).toBe("5");
+    expect(byId(el, "expiry-otari").value).toBe("30-days");
+    limit.value = "12.5";
+    limit.dispatchEvent(new Event("input"));
+    byId(el, "expiry-otari").value = "7-days";
+    byId(el, "expiry-otari").dispatchEvent(new Event("change"));
+    expect(byId(el, "limit-otari").value).toBe("12.5");
+    // OpenRouter suggests nothing unless picked.
+    expect(byId(el, "limit-openrouter").value).toBe("");
+    // The wallet sets its own limits.
+    expect($$(el, ".tile")[2].textContent).toContain("sets what the key may spend in its own window");
+    byId(el, "go-otari").click();
+    await tick(20);
+    const url = new URL(win.location.href);
+    expect(url.searchParams.get("limit")).toBe("12.5");
+    expect(url.searchParams.get("expiration")).toBe("7-days");
   });
 
   test("a refused key says so", async () => {

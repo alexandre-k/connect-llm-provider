@@ -9,6 +9,10 @@ export interface Profile {
   /** OpenAI-compatible base URL, e.g. https://api.otari.ai/api/v1 */
   router: string;
   provider?: string;
+  /** The key's spending limit as the provider reported it, e.g. "$5.00". */
+  limit?: string;
+  /** When the key expires (ISO 8601), when the provider said. */
+  expiresAt?: string;
   runner: boolean;
   updatedAt: string;
 }
@@ -23,6 +27,8 @@ export interface Store {
   selected(): Profile | null;
   upsert(profile: Partial<Profile>, opts?: { select?: boolean }): Profile | null;
   remove(id: string): ReturnType<Store["load"]>;
+  /** Stop using the setup in use but keep it saved, so a later Connect reuses its key. */
+  deselect(): ReturnType<Store["load"]>;
   clear(): ReturnType<Store["load"]>;
   select(id: string): ReturnType<Store["load"]>;
   applyToTab(setup: { key?: string; router?: string; model?: string } | null): void;
@@ -34,15 +40,29 @@ export function guessName(p: { router?: string; model?: string }): string;
 export function keyHint(key: string): string;
 export function normalizeProfile(raw: unknown): Profile | null;
 
-export interface Region { id: string; label: string; issuer: string; authorizeUrl: string; tokenUrl: string; router: string }
+export interface Region { id: string; label: string; issuer: string; authorizeUrl: string; tokenUrl: string; revokeUrl?: string; router: string }
+export type KeyExpiration = "1-hour" | "1-day" | "7-days" | "30-days" | "90-days" | "180-days" | "1-year" | "never";
+export const KEY_EXPIRATIONS: KeyExpiration[];
+/** What a sign-in lets the site suggest for the new key. The visitor can still change it on the provider's screen. */
+export interface KeyOptions {
+  limit?: { default?: string };
+  expiration?: { default?: string; choices?: string[] };
+}
+export interface KeyCheck { valid: boolean | null; limit?: string; remaining?: string; expiresAt?: string }
 interface ProviderBase {
   id: string; name: string; by?: string; fact?: string; router: string; model: string;
-  keyPrefix?: string; manageUrl?: string; regions?: Region[]; lifetimeMs: number;
+  keyPrefix?: string; manageUrl?: string; site?: string; regions?: Region[]; lifetimeMs: number;
+  keyOptions?: KeyOptions;
   routerForKey?(key: string): string;
+  describeKey?(ctx: { key: string; router: string; fetch: typeof fetch }): Promise<{ limit?: string } | null>;
+  /** Whether a saved key still works. Without it, the key is tried on `router`/models. */
+  checkKey?(ctx: { key: string; router: string; fetch: typeof fetch }): Promise<KeyCheck>;
+  /** Revoke a key at the provider, where a key may revoke itself. */
+  revokeKey?(ctx: { key: string; router: string; fetch: typeof fetch }): Promise<boolean>;
 }
 export interface RedirectProvider extends ProviderBase {
   kind: "redirect";
-  authorize(ctx: { challenge: string; state: string; redirectUri: string; clientId: string; region?: Region; keyLabel: string }): string;
+  authorize(ctx: { challenge: string; state: string; redirectUri: string; clientId: string; region?: Region; keyLabel: string; limit?: string; expiration?: string }): string;
   exchange(ctx: { code: string; verifier: string; redirectUri: string; clientId: string; region?: Region; fetch: typeof fetch }): Promise<string>;
   checkReply(params: URLSearchParams, region?: Region): string | null;
 }
@@ -55,15 +75,19 @@ export type Provider = RedirectProvider | PopupProvider;
 
 export function pkceProvider(cfg: Partial<RedirectProvider> & Pick<RedirectProvider, "id" | "name" | "router" | "model" | "authorize" | "exchange">): RedirectProvider;
 export function popupProvider(cfg: Partial<PopupProvider> & Pick<PopupProvider, "id" | "name" | "router" | "model" | "origin" | "url" | "accept">): PopupProvider;
-export function otari(opts?: { model?: string; limit?: string; expiration?: string; us?: Partial<Region>; eu?: Partial<Region> }): RedirectProvider;
-export function openrouter(opts?: { model?: string }): RedirectProvider;
+/** limit/expiration: what to suggest when the site or visitor picks none ("5" and "30-days" unless set; null for none). */
+export function otari(opts?: { model?: string; limit?: string | null; expiration?: KeyExpiration | null; us?: Partial<Region>; eu?: Partial<Region> }): RedirectProvider;
+/** limit/expiration: what to suggest when the site or visitor picks none (none unless set). */
+export function openrouter(opts?: { model?: string; limit?: string | null; expiration?: KeyExpiration | null }): RedirectProvider;
 export function packetwraithPay(opts: { app: string; wallet?: string; router?: string; model?: string; services?: string[] }): PopupProvider;
 export function defaultProviders(): Provider[];
 export function providerForKey(providers: Provider[], key: string): Provider | null;
 
 export type ErrorCode =
   | "denied" | "cancelled" | "popup_blocked" | "state_mismatch" | "wrong_issuer" | "expired"
-  | "exchange_failed" | "storage_blocked" | "insecure" | "framed" | "no_popup" | "save_failed";
+  | "exchange_failed" | "storage_blocked" | "insecure" | "framed" | "no_popup" | "save_failed"
+  /** The key saved in this browser no longer works (expired, revoked or spent); it was removed. Connect again for a new one. */
+  | "saved_key_invalid";
 export interface SignInResult {
   /** "relayed": this page was the sign-in window; it handed the reply to the page that opened it. */
   status: "connected" | "cancelled" | "failed" | "relayed";
@@ -72,6 +96,10 @@ export interface SignInResult {
   /** The provider's own words, when it gave any. */
   reason?: string;
   profile?: Profile;
+  /** Connected with the key this browser already held for the provider: no new key was made. */
+  reused?: boolean;
+  /** With "relayed": whether this sign-in window closed itself. False when the browser refused; show "You can close this window". */
+  closed?: boolean;
 }
 export interface SignIn {
   done: Promise<SignInResult>;
@@ -80,8 +108,25 @@ export interface SignIn {
   cancel(): void;
 }
 export function availability(provider: Provider): { ok: boolean; reason?: "insecure" | "framed" | "no_popup" };
-/** Start a sign-in from a click: opens the provider in a new tab (or a small window). */
-export function startSignIn(provider: Provider, opts?: { regionId?: string; siteName?: string; store?: Store; fetch?: typeof fetch; sameTab?: boolean }): SignIn;
+/**
+ * Start a sign-in from a click: opens the provider in a new tab (or a small window).
+ * By default a key this browser already holds for the provider (and region) is checked and
+ * reused, with no window and no new key; `reuse: false` always makes a new key.
+ * `limit` (USD) and `expiration` are suggested for a new key where the provider takes them.
+ * A new key that replaces a saved one revokes it where the provider allows (`revokeReplaced`, default true).
+ */
+export function startSignIn(provider: Provider, opts?: {
+  regionId?: string; siteName?: string; store?: Store; fetch?: typeof fetch; sameTab?: boolean;
+  reuse?: boolean; limit?: string | number | null; expiration?: KeyExpiration | null; revokeReplaced?: boolean;
+}): SignIn;
+/** The limit and expiry a provider's sign-in will be asked for, after checking them against what it takes. */
+export function keyOptionsFor(provider: Provider, asked?: { limit?: string | number | null; expiration?: string | null }): { limit?: string; expiration?: string };
+/** The key this browser holds for a provider and account region, or null. */
+export function savedKeyFor(provider: Provider, opts?: { store?: Store; regionId?: string }): Profile | null;
+/** Whether a saved key still works: valid true, false (refused, expired, spent) or null (couldn't tell). */
+export function checkSavedKey(provider: Provider, profile: Profile, opts?: { fetch?: typeof fetch; timeoutMs?: number }): Promise<KeyCheck>;
+/** Revoke a key at the provider where it allows (Otari). False when it can't (OpenRouter: the visitor deletes it on openrouter.ai). */
+export function revokeKey(provider: Provider, profile: Pick<Profile, "key" | "router">, opts?: { fetch?: typeof fetch }): Promise<boolean>;
 /** Run at every page load, first. Finishes a sign-in that comes back to this page. */
 export function finishSignIn(opts: { providers: Provider[]; store?: Store; fetch?: typeof fetch; relayWaitMs?: number }): Promise<SignInResult | null>;
 export function hasPendingSignIn(): boolean;
@@ -128,7 +173,9 @@ declare global {
   interface HTMLElementEventMap {
     /** A setup was chosen. Cancel it to stop the reload that the reload attribute asks for. */
     "llm-apply": CustomEvent<{ setup: PublicSetup }>;
-    "llm-signin": CustomEvent<{ status: SignInResult["status"]; providerId: string; code?: ErrorCode }>;
+    "llm-signin": CustomEvent<{ status: SignInResult["status"]; providerId: string; code?: ErrorCode; reused: boolean }>;
+    /** Disconnect: the setup is no longer used here but stays saved. */
+    "llm-disconnect": CustomEvent<{ id: string }>;
     /** id is "*" when every saved setup was forgotten. */
     "llm-remove": CustomEvent<{ id: string; wasActive: boolean }>;
   }

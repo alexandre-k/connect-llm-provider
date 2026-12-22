@@ -70,11 +70,31 @@ await fetch(`${setup.router}/chat/completions`, {
 });
 ```
 
-Each provider tile has its own Connect button. While the visitor approves on the provider's
-site, the tile shows "Connecting…" with "Open tab again" and "Cancel". When they come back the
+Each provider tile has its own Connect button. Above it, for Otari and OpenRouter, the visitor
+picks the new key's spending limit (USD) and expiry; they are suggested to the provider, and
+the visitor can still change them on its consent screen. While the visitor approves on the
+provider's site, the tile shows "Connecting…" with "Open tab again" and "Cancel". When they come back the
 panel shows a notice ("Connected to Otari…", "The Otari sign-in was cancelled…", or an alert
 with the reason), the connected tile (limit, model, test, disconnect) and the setups saved in
 this browser.
+
+### One key per provider, reused
+
+A key this browser already holds for a provider (and Otari account region) is used again.
+Connect then checks it with the provider instead of opening a sign-in, so reconnecting makes
+no new key. If the provider no longer accepts it (expired, revoked, or out of credit), it is
+removed and the panel says so; the next Connect makes a new key. "Get a new key" always makes
+a new one, and a new Otari key revokes the one it replaces (OpenRouter keys can't revoke
+themselves; the visitor deletes old ones at openrouter.ai/settings/keys).
+
+Disconnect stops using the key on this page and keeps it saved. Remove (in the saved list)
+forgets it, and revokes it where the provider allows.
+
+| Provider | Spending limit | Expiry | Saved key checked with | Old key revoked |
+|---|---|---|---|---|
+| Otari | Suggested (`limit`, USD), visitor can change | Suggested (`expiration`), visitor can change | `GET /api/v1/models` (401 when expired or revoked) | Yes (`/oauth/apps/revoke`) |
+| OpenRouter | Suggested (`limit`, USD), visitor can change | Suggested (`expiration`), visitor can change | `GET /api/v1/key` (limit, remaining, expiry) | No: delete it on openrouter.ai |
+| Packetwraith Pay | Set in the wallet's own window | Set in the wallet | `GET /models` on its gateway | No |
 
 ### Without the component
 
@@ -83,12 +103,35 @@ import { startSignIn, finishSignIn, messageFor, otari } from "connect-llm-provid
 
 const provider = otari();
 button.onclick = async () => {               // must run from a click: it opens a tab
-  const signIn = startSignIn(provider, { regionId: "eu", siteName: "My Site" });
+  const signIn = startSignIn(provider, {
+    regionId: "eu", siteName: "My Site",
+    limit: limitInput.value,                 // USD, suggested on the consent screen
+    expiration: expirySelect.value,          // "1-hour" … "1-year" or "never"
+    // reuse: true (default) uses the key this browser already holds, if it still works
+  });
   const r = await signIn.done;               // signIn.cancel(), signIn.reopen()
-  if (r.status === "connected") use(r.profile.router, r.profile.model);
+  if (r.status === "connected") use(r.profile.router, r.profile.model); // r.reused: no new key
   else show(messageFor(r.code, { name: provider.name, site: "otari.ai" }));
 };
 ```
+
+`savedKeyFor(provider, { regionId })` tells you whether Connect would reuse a key, so your
+button can say "Use saved key". `keyOptionsFor(provider)` and `provider.keyOptions` say which
+limits a provider takes and what it suggests by default.
+
+### The sign-in window
+
+The sign-in opens in a small window. When the provider sends it back to your site,
+`finishSignIn()` in that window hands the code to the tab that opened it and closes the
+window. Run `finishSignIn()` on every page the provider may send the visitor back to (the
+page that started the sign-in, without its `#hash`), before anything else, and keep it
+working there even if the rest of the page fails to load.
+
+The window finds its way back without `window.opener`, which a provider's
+Cross-Origin-Opener-Policy can cut: over `BroadcastChannel`, `postMessage` when the opener is
+still there, and a `localStorage` storage event. The tab that opened the window also closes
+it. If the browser still refuses to close it, the result is
+`{ status: "relayed", closed: false }`: show "You're signed in. You can close this window."
 
 ### Errors
 
@@ -102,6 +145,7 @@ button.onclick = async () => {               // must run from a click: it opens 
 | `expired` | The sign-in took longer than the provider allows. |
 | `exchange_failed` | The provider did not hand over the key; `reason` has its words. |
 | `storage_blocked`, `save_failed` | The browser would not keep the key. |
+| `saved_key_invalid` | The key saved for this provider no longer works (expired, revoked or out of credit). It was removed; Connect again for a new one. |
 | `insecure`, `framed`, `no_popup` | The page can't run a sign-in (http page, inside a frame, no `window.open`). |
 
 ### Tests
@@ -139,8 +183,9 @@ and `"region.<id>"`).
 
 ### Events
 
-`llm-apply` (cancelable, `{setup}`), `llm-signin` (`{status, providerId, code}`),
-`llm-remove` (`{id, wasActive}`; `id` is `"*"` when all were forgotten).
+`llm-apply` (cancelable, `{setup}`), `llm-signin` (`{status, providerId, code, reused}`),
+`llm-disconnect` (`{id}`; the setup stays saved), `llm-remove` (`{id, wasActive}`; `id` is
+`"*"` when all were forgotten).
 
 ### Theming
 
@@ -154,20 +199,27 @@ Set any of these on the element: `--llm-bg`, `--llm-surface`, `--llm-surface-2`,
 ```js
 import { otari, openrouter, packetwraithPay, pkceProvider, popupProvider } from "connect-llm-provider";
 
-otari({ model: "alibaba/qwen3.8-flash", limit: "5", expiration: "30-days" });
-openrouter({ model: "google/gemma-4-31b-it:free" });
+// limit / expiration: what the panel suggests for a new key until the visitor picks
+otari({ model: "alibaba/qwen3.8-flash", limit: "5", expiration: "30-days" }); // null: suggest none
+openrouter({ model: "google/gemma-4-31b-it:free", limit: "2", expiration: "30-days" }); // default: none
 packetwraithPay({ app: "your-app-id" }); // your site must be registered with the wallet
 
 // Your own OAuth (PKCE) provider:
 pkceProvider({
   id: "acme", name: "Acme AI", by: "by Acme", fact: "Free tier included",
   router: "https://api.acme.ai/v1", model: "acme-small", keyPrefix: "acme_",
-  authorize: ({ challenge, state, redirectUri, clientId }) => {
+  // Optional: the panel then asks for these, and authorize() gets them when picked.
+  keyOptions: { limit: { default: "5" }, expiration: { default: "30-days" } },
+  authorize: ({ challenge, state, redirectUri, clientId, limit, expiration }) => {
     const u = new URL("https://acme.ai/oauth/authorize");
     u.search = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, state,
       code_challenge: challenge, code_challenge_method: "S256", response_type: "code" });
+    if (limit) u.searchParams.set("spend_limit", limit);
+    if (expiration) u.searchParams.set("expires_in", expiration);
     return u.toString();
   },
+  // Optional: how to tell a saved key still works, and how to revoke one.
+  checkKey: async ({ key, fetch }) => ({ valid: (await fetch("https://api.acme.ai/v1/me", { headers: { Authorization: `Bearer ${key}` } })).ok }),
   exchange: async ({ code, verifier, redirectUri, clientId, fetch }) => {
     const r = await fetch("https://acme.ai/oauth/token", { method: "POST",
       body: new URLSearchParams({ grant_type: "authorization_code", code, code_verifier: verifier,
@@ -189,7 +241,9 @@ BYOK; section 5, security), and checked by `specChecks()`:
   and it is removed from the address bar before the token request.
 - Only the tab that started a sign-in can finish it (state and PKCE verifier in that tab's
   `sessionStorage`). The reply's `state` and, for Otari, its issuer (RFC 9207) are checked.
-  The sign-in tab hands its reply back over a same-origin `BroadcastChannel` or `postMessage`.
+  The sign-in window hands its reply back over same-origin channels only (`BroadcastChannel`,
+  `postMessage`, a `localStorage` storage event). The code in it is single-use and useless
+  without the opening tab's verifier, which never leaves `sessionStorage`.
 - Popup sign-ins accept a message only from the provider's exact origin and window.
 - Sign-ins run only in a secure context and not inside a frame, as Otari requires.
 - With no setup, `active()` is `null` so your page can show a clear message.
