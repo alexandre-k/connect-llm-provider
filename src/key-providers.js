@@ -7,10 +7,10 @@
 // provider, and nothing more. Prefer the OAuth providers when they fit; they make a key just
 // for this site, often with a spending limit and an expiry.
 //
-// Some providers refuse requests from web pages (no CORS), so a key can't be used from the
-// browser at all. Those are marked `browser: false` and show as unavailable unless the site
-// passes `relay`: the address of its own server that forwards requests to the provider.
-// A relay sees the key, so say so to your visitors. See docs/references.md for the sources.
+// Providers whose API refuses requests from web pages (Mistral, Groq, Together AI) aren't
+// here: a key for them can't be used from the browser. A provider of your own made with
+// keyProvider({ browser: false }) shows as unavailable unless you pass `relay`, your own
+// server that forwards requests; a relay sees the key. docs/references.md has the sources.
 
 /**
  * A provider whose key the visitor pastes.
@@ -95,33 +95,6 @@ export function deepseek(opts = {}) {
   });
 }
 
-/** Mistral. Its API refuses web pages, so it needs the site's relay. */
-export function mistral(opts = {}) {
-  return keyProvider({
-    id: "mistral", name: "Mistral", by: "La Plateforme", fact: "Paste a key from the Mistral console",
-    router: "https://api.mistral.ai/v1", model: "mistral-small-latest",
-    keyUrl: "https://console.mistral.ai/api-keys", browser: false, ...opt(opts),
-  });
-}
-
-/** Groq. Its API refuses web pages, so it needs the site's relay. */
-export function groq(opts = {}) {
-  return keyProvider({
-    id: "groq", name: "Groq", by: "Fast open models", fact: "Paste a key from the Groq console",
-    router: "https://api.groq.com/openai/v1", model: "llama-3.1-8b-instant", keyPrefix: "gsk_",
-    keyUrl: "https://console.groq.com/keys", browser: false, ...opt(opts),
-  });
-}
-
-/** Together AI. Its API refuses web pages, so it needs the site's relay. */
-export function together(opts = {}) {
-  return keyProvider({
-    id: "together", name: "Together AI", by: "Open models", fact: "Paste a key from your Together AI account",
-    router: "https://api.together.xyz/v1", model: "meta-llama/Llama-3.3-70B-Instruct-Turbo",
-    keyUrl: "https://api.together.ai/settings/api-keys", browser: false, ...opt(opts),
-  });
-}
-
 /** Fireworks AI. Browser use is not documented. */
 export function fireworks(opts = {}) {
   return keyProvider({
@@ -140,9 +113,9 @@ export function cerebras(opts = {}) {
   });
 }
 
-/** All ten, in the order the demo shows them. Pass `relay` per provider to the factories instead. */
+/** All seven, in the order the demo shows them. */
 export function keyProviders() {
-  return [openai(), anthropic(), gemini(), xai(), deepseek(), mistral(), groq(), together(), fireworks(), cerebras()];
+  return [openai(), anthropic(), gemini(), xai(), deepseek(), fireworks(), cerebras()];
 }
 
 /**

@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>connect-llm-provider with Tailwind CSS: Forest theme</title>
+<!-- Tailwind CSS v4 from its browser build, for a page with no build step. -->
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<style type="text/tailwindcss">
+  /* A "forest" palette, used by the page's utilities (bg-forest-900…) and by the panel. */
+  @theme static {
+    --color-forest-50: #f3f7f2;
+    --color-forest-100: #e1ecdf;
+    --color-forest-200: #c4d9c0;
+    --color-forest-600: #3d7a4a;
+    --color-forest-700: #2f6139;
+    --color-forest-800: #234a2b;
+    --color-forest-900: #17331d;
+    --color-moss: #9fbf6b;
+    --color-bark: #6b4f2a;
+    --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  }
+  /* The panel takes the same tokens through its --llm-* properties. */
+  connect-llm-provider {
+    --llm-surface: var(--color-forest-50);
+    --llm-surface-2: var(--color-forest-100);
+    --llm-hover: var(--color-forest-200);
+    --llm-ink: var(--color-forest-900);
+    --llm-muted: var(--color-forest-700);
+    --llm-line: var(--color-forest-200);
+    --llm-line-strong: var(--color-forest-600);
+    --llm-accent: var(--color-forest-700);
+    --llm-accent-hover: var(--color-forest-800);
+    --llm-on-accent: #ffffff;
+    --llm-radius: 18px;
+    --llm-font: var(--font-sans);
+    --llm-font-display: var(--font-sans);
+  }
+  /* Anything else, through ::part(). */
+  connect-llm-provider::part(connect-button) { border-radius: 999px; letter-spacing: .02em; }
+  connect-llm-provider::part(provider-tile) { border-width: 2px; }
+</style>
+</head>
+<body class="min-h-screen bg-forest-900 text-forest-50 font-sans">
+  <nav class="flex items-center justify-between px-6 py-4">
+    <span class="font-bold tracking-tight text-moss">Forest Notes</span>
+    <span class="text-sm text-forest-200">Tailwind CSS example</span>
+  </nav>
+  <main class="mx-auto grid max-w-5xl gap-10 px-6 py-10 md:grid-cols-2 md:items-start">
+    <section class="space-y-4">
+      <h1 class="text-4xl font-bold leading-tight">Write with your own AI</h1>
+      <p class="text-lg text-forest-200">The panel is themed with the same Tailwind tokens as this page: <code class="text-moss">--color-forest-*</code> go into its <code class="text-moss">--llm-*</code> properties, and <code class="text-moss">::part()</code> rounds its buttons.</p>
+      <div class="space-y-3 rounded-2xl bg-forest-800 p-5">
+        <label for="prompt" class="block text-sm font-semibold text-forest-100">Try the key</label>
+        <textarea id="prompt" class="w-full rounded-xl border border-forest-600 bg-forest-900 p-3 text-forest-50">Suggest a name for a hiking club, in five words.</textarea>
+        <button id="send" type="button" class="rounded-full bg-moss px-5 py-2 font-semibold text-forest-900 disabled:opacity-50" disabled>Connect first</button>
+        <p id="answer" class="whitespace-pre-wrap text-forest-100" aria-live="polite"></p>
+      </div>
+    </section>
+    <connect-llm-provider site-name="Forest Notes" no-auto-finish></connect-llm-provider>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

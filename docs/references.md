@@ -55,9 +55,7 @@ site and pastes it. The panel checks it with `GET /models` before it saves it
 (`connectWithKey()` in `src/connect.js`). The key is an account key with whatever limits the
 visitor set on it there; the site can't suggest any.
 
-The last column says whether the provider's API answers a web page (CORS). Where it
-doesn't, the key can't be used from the browser, so the tile shows as unavailable unless
-the site passes its own `relay`.
+The last column says whether the provider's API answers a web page (CORS).
 
 | Provider | API docs | Base URL | From a web page |
 |---|---|---|---|
@@ -68,13 +66,20 @@ the site passes its own `relay`.
 | DeepSeek | [API docs](https://api-docs.deepseek.com/) | `https://api.deepseek.com/v1` | Not documented. |
 | Fireworks AI | [Quickstart](https://docs.fireworks.ai/getting-started/quickstart) | `https://api.fireworks.ai/inference/v1` | Not documented. |
 | Cerebras | [Inference docs](https://inference-docs.cerebras.ai/quickstart) | `https://api.cerebras.ai/v1` | Not documented. |
-| Mistral | [API keys](https://docs.mistral.ai/admin/security-access/api-keys) | `https://api.mistral.ai/v1` | No, per [this write-up](https://apistatuscheck.com/blog/mistral-api-cors-error). Needs a relay. |
-| Groq | [Quickstart](https://console.groq.com/docs/quickstart) | `https://api.groq.com/openai/v1` | No, per [this write-up](https://apistatuscheck.com/blog/groq-api-cors-error). Needs a relay. |
-| Together AI | [Docs](https://docs.together.ai/) | `https://api.together.xyz/v1` | No, per [this write-up](https://apistatuscheck.com/blog/together-ai-api-cors-error). Needs a relay. |
 
 "Not documented" means the provider says nothing either way, and nobody has checked it from
 this repository. If the provider refuses the page, the panel says it couldn't reach the
 provider and saves nothing.
+
+## Left out because they refuse web pages
+
+Mistral, Groq and Together AI take API keys only, and their APIs don't answer requests from
+another site's page (no CORS), so a key for them can't be used by this browser-only
+component. Sources: [Mistral](https://apistatuscheck.com/blog/mistral-api-cors-error),
+[Groq](https://apistatuscheck.com/blog/groq-api-cors-error) and
+[Together AI](https://apistatuscheck.com/blog/together-ai-api-cors-error), third-party
+write-ups; none of the three documents it either way. A site with its own server can still
+offer one through `keyProvider({ ..., browser: false, relay })`, where the relay sees the key.
 
 ## Checked and not added as a sign-in
 
