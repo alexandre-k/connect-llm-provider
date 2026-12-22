@@ -90,6 +90,7 @@ function forgetWorks(router, model) {
  * out for an hour. 401 and 403 are about the key, not the model, so they mark nothing.
  * @returns {Promise<{ok: boolean, status?: number, reason?: "unreachable"}>}
  */
+// Spec: OpenAI chat completions API (POST /chat/completions, max_tokens or max_completion_tokens)
 export async function checkModel(setup, { providers = [], fetch: fetchFn = globalThis.fetch?.bind(globalThis), timeoutMs = 20000 } = {}) {
   // OpenAI's own API takes max_completion_tokens; the others take max_tokens.
   const limit = /(^|\.)openai\.com$/.test(hostOf(setup.router)) ? { max_completion_tokens: 16 } : { max_tokens: 16 };
@@ -138,6 +139,7 @@ export function nextModelReturn() {
 }
 
 /** How long a reply asks to wait (Retry-After in seconds or as a date), in ms, or undefined. */
+// Spec: RFC 9110 §10.2.3 (Retry-After: seconds or an HTTP date)
 export function retryAfterMs(response) {
   const v = response?.headers?.get?.("retry-after");
   if (!v) return undefined;
@@ -154,6 +156,7 @@ export function retryAfterMs(response) {
  * callModel(), which does it for you.
  * @returns {boolean} true when the model was marked busy
  */
+// Spec: RFC 9110 §15.5.3, §15.6 (402, 429 via RFC 6585, 5xx)
 export function reportModelResult(setup, response) {
   if (!setup?.router || !setup?.model || !response) return false;
   // 500, 502 and 504 too: the provider couldn't reach the model just now.
@@ -181,6 +184,7 @@ export function reportModelResult(setup, response) {
  * @param {{providers?: any[], fetch?: typeof fetch, signal?: AbortSignal}} [opts]
  *   providers: the panel's list, so a provider's own headers (Anthropic's) are sent
  */
+// Spec: OpenAI chat completions API (POST /chat/completions); Fetch CORS (credentials omitted)
 export async function callModel(setup, body, { providers = [], fetch: fetchFn = globalThis.fetch?.bind(globalThis), signal } = {}) {
   const r = await fetchFn(`${setup.router.replace(/\/+$/, "")}/chat/completions`, {
     method: "POST",

@@ -60,13 +60,16 @@ let uid = 0;
 
 
 
+// Spec: Custom Elements (autonomous custom element)
 export class ConnectLlmProviderElement extends HTMLElement {
-  static get observedAttributes() { return ["site-name", "simple"]; }
+  static get observedAttributes() { return ["site-name", "simple", "encryption", "hide-header", "hide-saved", "hide-footer"]; }
 
   constructor() {
     super();
+    // Spec: Shadow DOM (open shadow root keeps the page's CSS out)
     this._root = this.attachShadow({ mode: "open" });
     const sheet = sharedSheet();
+    // Spec: Constructable stylesheets (no inline style, for a strict CSP)
     if (sheet) this._root.adoptedStyleSheets = [sheet];
     else this._root.append(h("style", { text: CSS })); // very old browsers only
     this._providers = defaultProviders();
@@ -406,6 +409,7 @@ export class ConnectLlmProviderElement extends HTMLElement {
     const focused = this._root.activeElement?.id;
     const on = this._connectedProfile();
     if (on && this._tested !== on.id && !this._test) queueMicrotask(() => this._runTest());
+    // Spec: CSS Shadow Parts (every part name the page can style with ::part())
     const panel = h("div", { class: "panel", part: "panel" },
       this.hasAttribute("hide-header") ? null : this._head(),
       this._noticeBox(),
@@ -776,6 +780,7 @@ export class ConnectLlmProviderElement extends HTMLElement {
 
 /** Register <connect-llm-provider> (or another tag name). Safe to call twice. */
 export function defineConnectLlmProvider(tag = "connect-llm-provider") {
+  // Spec: Custom Elements (customElements.define)
   if (!customElements.get(tag)) customElements.define(tag, class extends ConnectLlmProviderElement {});
   return customElements.get(tag);
 }

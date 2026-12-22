@@ -1,5 +1,5 @@
-// A manual, in-browser test of the OpenRouter sign-in. See openrouter.html and the README
-// ("Try the OpenRouter sign-in in your browser"). It loads the package's own source, so
+// A manual, in-browser test of the OpenRouter sign-in. See openrouter.html and the guide
+// (docs/guide.md, "Try it in your browser"). It loads the package's own source, so
 // serve the repository folder, not this one.
 import { defineConnectLlmProvider, finishSignIn, openrouter, createStore, checkSavedKey, keyHint, specChecks } from "../../src/index.js";
 

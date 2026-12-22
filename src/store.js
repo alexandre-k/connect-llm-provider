@@ -5,6 +5,7 @@
 // here with no glue code. Keys are never written to URLs or cookies.
 
 const DEFAULTS = {
+  // Spec: Open Agentic Web MVP 0.3 §4 (where the browser runtime reads a visitor's setups)
   storeKey: "nsweb-byok-profiles-v1",
   tabKeyItem: "nsweb-byok-tab-key",
   tabRouterItem: "nsweb-byok-router",
@@ -212,6 +213,7 @@ export function createStore(options = {}) {
      * Encrypt every saved key with a passphrase, and every key saved from now on. The
      * passphrase is not stored: it is needed again on each visit (unlock()).
      */
+    // Spec: Web Crypto and RFC 8018 (see vault.js); OWASP Password Storage
     async enableEncryption(passphrase, { iterations = DEFAULT_ITERATIONS } = {}) {
       if (!passphrase) throw new Error("A passphrase is needed");
       const s = read();

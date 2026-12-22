@@ -5,6 +5,34 @@ for each provider what it supports and what it doesn't. Provider documents were 
 December 2026. Providers change their APIs, so check the linked page before you rely on a
 detail that isn't covered by the tests.
 
+## Finding the code for a spec
+
+Every piece of code written for a spec has a comment above it that starts with `Spec:` and
+names the spec as in the list below, with a section number where one applies. Search for
+the name to find all of it, for example `git grep "Spec: RFC 7636"`.
+
+| Search for | Spec |
+|---|---|
+| `Spec: RFC 6749` | OAuth 2.0 |
+| `Spec: RFC 7636` | PKCE |
+| `Spec: RFC 9700` | OAuth 2.0 Security Best Current Practice |
+| `Spec: RFC 9207` | Issuer identification |
+| `Spec: RFC 7009` | Token revocation |
+| `Spec: CIMD draft` | OAuth Client ID Metadata Document |
+| `Spec: Open Agentic Web MVP 0.3` | Open Agentic Web MVP spec |
+| `Spec: OpenAI chat completions API` | `GET /models`, `POST /chat/completions` |
+| `Spec: Custom Elements`, `Spec: Shadow DOM` | The element itself |
+| `Spec: CSS Shadow Parts` | `::part()` names |
+| `Spec: Constructable stylesheets` | The shared stylesheet |
+| `Spec: CSS light-dark()` | Light and dark colors, the `theme` attribute |
+| `Spec: Secure contexts` | https or localhost only |
+| `Spec: HTML messaging` | `postMessage` and `BroadcastChannel` |
+| `Spec: RFC 9110` | `Retry-After` and status codes |
+| `Spec: Web Crypto`, `Spec: RFC 8018`, `Spec: NIST SP 800-38D`, `Spec: OWASP Password Storage` | Encrypted saved keys |
+| `Spec: Fetch CORS` | Requests straight from the browser |
+| `Spec: Otari provider guide`, `Spec: OpenRouter OAuth PKCE`, `Spec: OpenRouter key API`, `Spec: OpenRouter models API`, `Spec: NanoGPT OAuth PKCE`, `Spec: NanoGPT models API`, `Spec: Sign in with Poe`, `Spec: Hugging Face OAuth`, `Spec: Pollinations BYOP`, `Spec: Anthropic browser access` | Each provider's own docs, linked in the tables below |
+| `Spec: npm trusted publishing`, `Spec: npm staged publishing` | The publish workflow |
+
 ## Standards and specifications
 
 | Source | What the package uses from it | What it doesn't use |
@@ -16,14 +44,14 @@ detail that isn't covered by the tests.
 | [RFC 7009, token revocation](https://www.rfc-editor.org/rfc/rfc7009) | When the visitor removes a saved key, it is revoked where the provider offers this (Otari, NanoGPT). | Providers without a revocation endpoint: the visitor deletes the key in their account. |
 | [OAuth Client ID Metadata Document (IETF draft)](https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/) | Hugging Face accepts a URL to such a document as `client_id`; the package passes it through unchanged. | Serving the document is up to the site. |
 | [Open Agentic Web MVP spec](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/worldwide_agentic_web_mvp_spec.md) (Profile 0.3) | Section 4, pluggable inference: a visitor's key stays in the browser, is never put in a URL and goes only to the chosen router. `specChecks()` (`src/spec.js`) tests these rules on a page. Otari's region rules come from its [provider guide](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/providers/otari.md). | Server-side runners. |
-| [OpenAI chat completions API](https://platform.openai.com/docs/api-reference/chat) | Every router is used as an OpenAI-compatible base URL: `GET /models` to test a key and list models, `POST /chat/completions` for the site's own calls. | Other endpoints (responses, embeddings, images). |
+| [OpenAI chat completions API](https://platform.openai.com/docs/api-reference/chat) | Every router is used as an OpenAI-compatible base URL: `GET /models` to test a key and list models, `POST /chat/completions` for the site's own calls and for the few-token check that finds which models answer. | Other endpoints (responses, embeddings, images). |
 | [Custom Elements](https://html.spec.whatwg.org/multipage/custom-elements.html) and [Shadow DOM](https://dom.spec.whatwg.org/#shadow-trees) | `<connect-llm-provider>` is a custom element with an open shadow root, so its markup and styles don't mix with the page's CSS framework. | Form-associated custom elements. |
 | [CSS Shadow Parts](https://www.w3.org/TR/css-shadow-parts-1/) | `part` names (`panel`, `provider-tile`, `connect-button`, …) for `::part()` styling from the page. | `exportparts`. |
 | [Constructable stylesheets](https://wicg.github.io/construct-stylesheets/) | One shared stylesheet through `adoptedStyleSheets`, so a strict Content Security Policy needs no `'unsafe-inline'`. | |
 | [CSS `light-dark()`](https://www.w3.org/TR/css-color-5/#light-dark) | Light and dark colors that follow `color-scheme`, set by the `theme` attribute. | |
 | [Secure contexts](https://w3c.github.io/webappsec-secure-contexts/) | OAuth sign-ins are offered only on https or localhost, because PKCE needs `crypto.subtle`. | |
 | [HTML messaging](https://html.spec.whatwg.org/multipage/web-messaging.html) (`postMessage`, `BroadcastChannel`) | The sign-in window hands its code back to the tab that opened it, checked against the page's own origin. Packetwraith Pay's wallet window posts the key the same way. | Cross-origin messages from any other origin. |
-| [RFC 9110, HTTP semantics](https://www.rfc-editor.org/rfc/rfc9110#name-retry-after) | A 429 or 503 marks a model busy for its `Retry-After`, given in seconds or as a date. | |
+| [RFC 9110, HTTP semantics](https://www.rfc-editor.org/rfc/rfc9110#name-retry-after) | A 429, 500, 502, 503 or 504 marks a model busy for its `Retry-After`, given in seconds or as a date. 402 (no credit) and other errors leave a model out for an hour. | |
 | [Web Cryptography API](https://www.w3.org/TR/webcrypto-2/) | Encrypted saved keys use `crypto.subtle` only: PBKDF2 to derive the key, AES-GCM to seal, a non-extractable key held in memory. | Any other cipher or key store. |
 | [RFC 8018, PBKDF2](https://www.rfc-editor.org/rfc/rfc8018) and [NIST SP 800-38D, GCM](https://csrc.nist.gov/pubs/sp/800/38/d/final) | PBKDF2 with HMAC-SHA-256 and a 16-byte random salt; AES-256-GCM with a 12-byte random IV per sealed key. | |
 | [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) | 600,000 PBKDF2-HMAC-SHA256 iterations by default. | |
@@ -50,6 +78,13 @@ OpenRouter's PKCE page lists `callback_url`, `code_challenge`, `code_challenge_m
 list. Check them on a real sign-in. Key tags and the limit reset period can only be set
 through OpenRouter's management API, which needs a server key, so the package only reads
 the reset period.
+
+Model lists: the panel reads each provider's `GET /models`. OpenRouter's
+[model list](https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties)
+gives `architecture.output_modalities` and prices, so picture models are left out and free
+ones are tried first. NanoGPT's [model list](https://docs.nano-gpt.com/api-reference/endpoint/models)
+marks paused models `available: false`, and those are left out. Neither list says whether
+the visitor's key may use a model, so the panel asks each model it lists for a few tokens.
 
 ## Providers that take a pasted key
 
@@ -86,7 +121,7 @@ offer one through `keyProvider({ ..., browser: false, relay })`, where the relay
 
 ## Checked and not added as a sign-in
 
-The README's "Checked and not added" table lists the providers whose OAuth doesn't fit a
+The guide's ["Checked and not added"](guide.md#checked-and-not-added) table lists the providers whose OAuth doesn't fit a
 browser-only component (OpenAI, Anthropic, Google, Mistral, Groq, DeepSeek, xAI, Vercel AI
 Gateway, Chutes, Kilo), with a link to each one's docs.
 

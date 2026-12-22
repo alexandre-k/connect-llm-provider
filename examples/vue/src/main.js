@@ -1,6 +1,6 @@
 import { createApp } from "vue";
 import { createStore, defineConnectLlmProvider, finishSignIn } from "connect-llm-provider";
-import { providers } from "./providers.js";
+import { providers } from "./showcase.js";
 import App from "./App.vue";
 
 // First, on every load and before Vue mounts: finish a sign-in coming back from the

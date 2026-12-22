@@ -11,6 +11,7 @@
 
 export const CSS = `
 :host {
+  // Spec: CSS light-dark() (colors follow color-scheme)
   --llm-bg: light-dark(#f8f9fb, #111415);
   --llm-surface: light-dark(#ffffff, #191c1e);
   --llm-surface-2: light-dark(#f2f4f6, #222628);
@@ -44,6 +45,7 @@ export const CSS = `
   font: 400 15px/1.45 var(--llm-font);
   -webkit-font-smoothing: antialiased;
 }
+// Spec: CSS light-dark() (the theme attribute sets color-scheme)
 :host([theme="auto"]) { color-scheme: light dark; }
 :host([theme="light"]) { color-scheme: light; }
 :host([theme="dark"]) { color-scheme: dark; }
@@ -178,6 +180,7 @@ let sheet = null;
 export function sharedSheet() {
   if (sheet !== null) return sheet || null;
   try {
+    // Spec: Constructable stylesheets
     sheet = new CSSStyleSheet();
     sheet.replaceSync(CSS);
   } catch {

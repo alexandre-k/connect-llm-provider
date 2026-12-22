@@ -131,15 +131,15 @@ export function clearModelBusy(router: string, model: string): void;
 export function modelBusyUntil(router: string, model: string): number;
 export function nextModelReturn(): number;
 export function retryAfterMs(response: Response): number | undefined;
-/** 429 or 503 marks the setup's model busy (for its Retry-After); a success clears it. */
+/** 429 or 5xx marks the setup's model busy (for its Retry-After), 402 or 404 for an hour; a success notes it as working. */
 export function reportModelResult(setup: { router: string; model: string } | null, response: Response): boolean;
-/** POST {router}/chat/completions with the setup's key, model and headers, and report the result. */
 /** Ask a model for a few tokens: notes it as working, or busy (429, 5xx) or left out for an hour (other errors). */
 export function checkModel(setup: { key?: string; router: string; model: string }, opts?: { providers?: Provider[]; fetch?: typeof fetch; timeoutMs?: number }): Promise<{ ok: boolean; status?: number; reason?: "unreachable" }>;
 /** Note that a model answered, so the panel lists it for a few hours. */
 export function markModelWorks(router: string, model: string): void;
 /** Whether a model answered a check or a call in the last few hours. */
 export function modelWorks(router: string, model: string): boolean;
+/** POST {router}/chat/completions with the setup's key, model and headers, and report the result. */
 export function callModel(setup: { key?: string; router: string; model: string }, body: Record<string, unknown>, opts?: { providers?: Provider[]; fetch?: typeof fetch; signal?: AbortSignal }): Promise<Response>;
 export const MODEL_STATUS_EVENT: "llm-model-status";
 /** Run fn whenever a model is marked busy or usable in this tab. Returns an unsubscribe. */
@@ -157,7 +157,7 @@ export function openrouter(opts?: { model?: string; limit?: string | null; expir
 export function packetwraithPay(opts: { app: string; wallet?: string; router?: string; model?: string; services?: string[] }): PopupProvider;
 export function defaultProviders(): Provider[];
 
-// Optional providers (none is in defaultProviders()). See README "More providers".
+// Optional providers (none is in defaultProviders()). See docs/guide.md, "More providers".
 /** NanoGPT: no registration. The visitor sets a daily, weekly or monthly cap on NanoGPT's consent screen. */
 export function nanogpt(opts?: { model?: string; scope?: string }): RedirectProvider;
 /** Poe: register a client at poe.com/api/clients and pass its ID. */
