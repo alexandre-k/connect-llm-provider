@@ -3,7 +3,7 @@ name: publish
 # in this repository and no one-time code is needed. npm adds a provenance statement on its
 # own. The publish job runs in the "npm" environment, which must have a required reviewer
 # (Settings > Environments > npm): it waits there for that person's approval in GitHub.
-# One-time setup: see "Publishing a release" in the README.
+# One-time setup: see docs/publishing.md.
 #
 # Runs when a GitHub release is published (its tag must be v + the package.json version,
 # e.g. v0.2.0), or by hand from the Actions tab, where "dry run" (on by default) only
@@ -63,6 +63,7 @@ jobs:
     environment: npm
     permissions:
       contents: read
+      # Spec: npm trusted publishing (OIDC id-token)
       id-token: write   # lets npm check that this workflow, in this repository, is publishing
     steps:
       - uses: actions/checkout@v6

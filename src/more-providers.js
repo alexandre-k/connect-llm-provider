@@ -44,6 +44,7 @@ function needClientId(name, opts, where) {
  * origin. A key can revoke itself, so a key this browser replaces is revoked.
  * @param {{model?: string, scope?: string}} [opts]
  */
+// Spec: NanoGPT OAuth PKCE (callback_url, code_challenge S256, scope, POST /api/v1/auth/keys)
 export function nanogpt(opts = {}) {
   return pkceProvider({
     id: "nanogpt",
@@ -77,6 +78,7 @@ export function nanogpt(opts = {}) {
       return key.trim();
     },
     // RFC 7009 style: an empty 200 when revoked.
+    // Spec: RFC 7009 §2.1 (NanoGPT's revocation endpoint)
     async revokeKey({ key, fetch }) {
       const r = await fetch("https://nano-gpt.com/oauth/revoke", {
         method: "POST",
@@ -99,6 +101,7 @@ export function nanogpt(opts = {}) {
  * itself; the visitor sees and deletes it at poe.com/api/keys.
  * @param {{clientId: string, model?: string}} opts
  */
+// Spec: Sign in with Poe (client_id, scope apikey:create, PKCE S256); RFC 6749 §4.1
 export function poe(opts) {
   needClientId("poe()", opts, "poe.com/api/clients");
   return pkceProvider({
@@ -146,6 +149,7 @@ export function poe(opts) {
  * endpoint; the visitor removes the app's access in their Hugging Face settings.
  * @param {{clientId: string, model?: string, scope?: string}} opts
  */
+// Spec: Hugging Face OAuth (scope inference-api, PKCE); CIMD draft (client ID may be a metadata URL)
 export function huggingface(opts) {
   needClientId("huggingface()", opts, "huggingface.co/settings/applications/new");
   return pkceProvider({
@@ -198,6 +202,7 @@ const POLLINATIONS_DAYS = { "1-day": 1, "7-days": 7, "30-days": 30, "90-days": 9
  *   limit/expiration: suggested when the site or visitor picks none ("5" pollen and
  *   "7-days" unless set; null suggests none, and Pollinations then uses those same defaults).
  */
+// Spec: Pollinations BYOP (Bring Your Own Pollen: budget, expiry, models)
 export function pollinations(opts = {}) {
   return pkceProvider({
     id: "pollinations",

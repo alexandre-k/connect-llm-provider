@@ -1,5 +1,5 @@
-// A manual, in-browser test of the OpenRouter sign-in. See openrouter.html and the README
-// ("Try the OpenRouter sign-in in your browser"). It loads the package's own source, so
+// A manual, in-browser test of the OpenRouter sign-in. See openrouter.html and the guide
+// (docs/guide.md, "Try it in your browser"). It loads the package's own source, so
 // serve the repository folder, not this one.
 import { defineConnectLlmProvider, finishSignIn, openrouter, createStore, checkSavedKey, keyHint, specChecks } from "../../src/index.js";
 
@@ -9,7 +9,7 @@ const log = (...parts) => {
   logEl.textContent += `${new Date().toLocaleTimeString()}  ${line}\n`;
 };
 
-if (!isSecureContext) log("This page is not a secure context. Open it at http://localhost:8000, not a LAN address, or the sign-in is off.");
+if (!isSecureContext) log("This page is not a secure context. Open it at http://localhost:8000 or http://127.0.0.1:8000, not a LAN address, or the sign-in is off.");
 
 const providers = [openrouter({ limit: "1", expiration: "1-day" })];
 const store = createStore();

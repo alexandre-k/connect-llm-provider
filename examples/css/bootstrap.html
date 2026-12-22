@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>connect-llm-provider with Bootstrap: Sunset theme</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3/dist/css/bootstrap.min.css">
+<style>
+  /* A "sunset" theme on Bootstrap's own variables. */
+  :root {
+    --bs-primary: #d9480f;
+    --bs-primary-rgb: 217, 72, 15;
+    --bs-body-bg: #fff4e6;
+    --bs-body-color: #3b1f0b;
+    --bs-border-radius-lg: 1rem;
+    --sunset-deep: #5c2a0e;
+    --sunset-soft: #ffe8cc;
+    --sunset-line: #ffc078;
+  }
+  .btn-primary { --bs-btn-bg: #d9480f; --bs-btn-border-color: #d9480f; --bs-btn-hover-bg: #b23a0c; --bs-btn-hover-border-color: #b23a0c; --bs-btn-disabled-bg: #d9480f; --bs-btn-disabled-border-color: #d9480f; }
+  .navbar { background: var(--sunset-deep); }
+  /* The panel sits inside a Bootstrap card, so it is "bare" and takes the card's frame. */
+  connect-llm-provider {
+    max-width: none;
+    --llm-surface: #ffffff;
+    --llm-surface-2: var(--sunset-soft);
+    --llm-hover: #ffd8a8;
+    --llm-ink: var(--bs-body-color);
+    --llm-muted: #8a4a1c;
+    --llm-line: var(--sunset-line);
+    --llm-line-strong: #e8590c;
+    --llm-accent: var(--bs-primary);
+    --llm-accent-hover: #b23a0c;
+    --llm-on-accent: #ffffff;
+    --llm-radius: var(--bs-border-radius-lg);
+    --llm-font: var(--bs-body-font-family);
+    --llm-font-display: var(--bs-body-font-family);
+  }
+</style>
+</head>
+<body>
+  <nav class="navbar navbar-dark mb-4">
+    <div class="container"><span class="navbar-brand fw-bold">Sunset Recipes</span><span class="navbar-text">Bootstrap example</span></div>
+  </nav>
+  <main class="container pb-5">
+    <div class="row g-4 align-items-start">
+      <div class="col-lg-6">
+        <h1 class="display-5 fw-bold">Cook with your own AI</h1>
+        <p class="lead">Every option is on this page: all the providers, each attribute as a switch, a translation, the events and the checks. The panel takes Bootstrap's variables (<code>--bs-primary</code>, <code>--bs-border-radius-lg</code>, <code>--bs-body-font-family</code>) and sits in a Bootstrap card with the <code>bare</code> attribute.</p>
+        <div class="card shadow-sm">
+          <div class="card-body">
+            <label for="prompt" class="form-label fw-semibold">Try the key</label>
+            <textarea id="prompt" class="form-control mb-3" rows="2">Give me a three-ingredient dessert idea.</textarea>
+            <button id="send" type="button" class="btn btn-primary" disabled>Connect first</button>
+            <p id="answer" class="mt-3 mb-0" style="white-space: pre-wrap" aria-live="polite"></p>
+          </div>
+        </div>
+        <div class="card shadow-sm mt-4">
+          <div class="card-body small">
+            <p class="fw-semibold mb-2">Attributes</p>
+            <div id="options" class="d-grid gap-1 mb-3"></div>
+            <p id="status" class="text-body-secondary" aria-live="polite"></p>
+            <details open><summary class="fw-semibold">Events</summary><ol id="log" class="mt-2 mb-0"></ol></details>
+            <details class="mt-2"><summary class="fw-semibold">Open Agentic Web checks</summary><ul id="checks" class="mt-2 mb-0"></ul></details>
+          </div>
+        </div>
+      </div>
+      <div class="col-lg-6">
+        <div class="card shadow-sm border-0">
+          <div class="card-body p-4">
+            <connect-llm-provider bare site-name="Sunset Recipes" no-auto-finish>
+              <p slot="after-providers" style="margin:0;font-size:14px;opacity:.8">This line is the page's own, in the <code>after-providers</code> slot.</p>
+            </connect-llm-provider>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

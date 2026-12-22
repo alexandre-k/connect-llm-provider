@@ -17,6 +17,7 @@ import { providerForKey } from "./providers.js";
  * @param {{store?: ReturnType<typeof createStore>, providers?: any[]}} [opts]
  * @returns {SpecCheck[]}
  */
+// Spec: Open Agentic Web MVP 0.3 §4 and §5 (a key never in a URL or cookie, only sent to its router)
 export function specChecks({ store = createStore(), providers = [] } = {}) {
   const out = [];
   const add = (id, result, rule, detail) => out.push({ id, result, rule, detail });

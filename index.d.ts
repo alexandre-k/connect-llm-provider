@@ -13,8 +13,14 @@ export interface Profile {
   limit?: string;
   /** When the key expires (ISO 8601), when the provider said. */
   expiresAt?: string;
+  /** How often the key's limit starts over, as the provider reported it. */
+  limitReset?: "daily" | "weekly" | "monthly";
   runner: boolean;
   updatedAt: string;
+  /** The key, encrypted, when encryption is on. */
+  sealed?: { iv: string; ct: string };
+  /** true when the key is encrypted and not unlocked in this tab (key is then ""). */
+  locked?: boolean;
 }
 export type PublicSetup = Omit<Profile, "key"> & { hasKey: boolean; keyHint: string };
 
@@ -32,8 +38,18 @@ export interface Store {
   clear(): ReturnType<Store["load"]>;
   select(id: string): ReturnType<Store["load"]>;
   applyToTab(setup: { key?: string; router?: string; model?: string } | null): void;
-  /** The setup this tab uses, or null when none (or an empty one) is pinned. */
+  /** The setup this tab uses, or null when none (or an empty one) is pinned, or its key is locked. */
   active(): { key: string; router: string; model: string } | null;
+  /** Encrypted saved keys: "off", "locked" (passphrase not given in this tab) or "unlocked". */
+  encryption(): "off" | "locked" | "unlocked";
+  /** Encrypt every saved key, and every key saved from now on, with a passphrase (PBKDF2-SHA-256 + AES-GCM). */
+  enableEncryption(passphrase: string, opts?: { iterations?: number }): Promise<void>;
+  /** Unlock the saved keys in this tab. false for a wrong passphrase. */
+  unlock(passphrase: string): Promise<boolean>;
+  /** Forget the decrypted keys in this tab and stop using the setup here. */
+  lock(): void;
+  /** Save the keys without encryption again. false for a wrong passphrase. */
+  disableEncryption(passphrase: string): Promise<boolean>;
 }
 export function createStore(options?: Partial<StoreNames> & { local?: Storage; session?: Storage }): Store;
 export function guessName(p: { router?: string; model?: string }): string;
@@ -47,15 +63,21 @@ export const KEY_EXPIRATIONS: KeyExpiration[];
 export interface KeyOptions {
   /** unit: what the limit is counted in ("USD" unless set, e.g. "pollen"); max: the most the sign-in takes. */
   limit?: { default?: string; unit?: string; max?: number };
+  /** How often the limit starts over. Sent only together with a limit. */
+  limitReset?: { default?: LimitReset; choices?: LimitReset[] };
   expiration?: { default?: string; choices?: string[] };
 }
-export interface KeyCheck { valid: boolean | null; limit?: string; remaining?: string; expiresAt?: string }
+export interface KeyCheck { valid: boolean | null; limit?: string; remaining?: string; expiresAt?: string; limitReset?: LimitReset }
+export type LimitReset = "daily" | "weekly" | "monthly";
+export const LIMIT_RESETS: LimitReset[];
 interface ProviderBase {
   id: string; name: string; by?: string; fact?: string; router: string; model: string;
   keyPrefix?: string; manageUrl?: string; site?: string; regions?: Region[]; lifetimeMs: number;
   keyOptions?: KeyOptions;
+  /** Defaults of earlier versions. A saved key with one of these moves to `model`. */
+  retiredModels?: string[];
   routerForKey?(key: string): string;
-  describeKey?(ctx: { key: string; router: string; fetch: typeof fetch }): Promise<{ limit?: string } | null>;
+  describeKey?(ctx: { key: string; router: string; fetch: typeof fetch }): Promise<{ limit?: string; limitReset?: LimitReset } | null>;
   /** Whether a saved key still works. Without it, the key is tried on `router`/models. */
   checkKey?(ctx: { key: string; router: string; fetch: typeof fetch }): Promise<KeyCheck>;
   /** Revoke a key at the provider, where a key may revoke itself. */
@@ -63,9 +85,9 @@ interface ProviderBase {
 }
 export interface RedirectProvider extends ProviderBase {
   kind: "redirect";
-  authorize(ctx: { challenge: string; state: string; redirectUri: string; clientId: string; region?: Region; keyLabel: string; limit?: string; expiration?: string }): string;
+  authorize(ctx: { challenge: string; state: string; redirectUri: string; clientId: string; region?: Region; keyLabel: string; limit?: string; limitReset?: LimitReset; expiration?: string }): string;
   /** The key, or the key with when it expires and its limit, when the provider says. */
-  exchange(ctx: { code: string; verifier: string; redirectUri: string; clientId: string; region?: Region; fetch: typeof fetch }): Promise<string | { key: string; expiresAt?: string; limit?: string }>;
+  exchange(ctx: { code: string; verifier: string; redirectUri: string; clientId: string; region?: Region; fetch: typeof fetch }): Promise<string | { key: string; expiresAt?: string; limit?: string; limitReset?: LimitReset }>;
   /** The client ID the provider registered for this site; the site's origin when unset. */
   clientId?: string;
   /** The provider's sign-in address, shown as "Continue to …" when it has no regions. */
@@ -77,7 +99,54 @@ export interface PopupProvider extends ProviderBase {
   url(ctx: { siteOrigin: string }): string;
   accept(data: unknown): string | null;
 }
-export type Provider = RedirectProvider | PopupProvider;
+/** A provider with no sign-in for websites: the visitor pastes a key, checked on `router`/models first. */
+export interface KeyProvider extends Omit<ProviderBase, "lifetimeMs"> {
+  kind: "key";
+  /** Where the visitor makes a key. */
+  keyUrl: string;
+  /** Extra request headers the provider needs from a browser. Use headersFor() when you call the model. */
+  headers: Record<string, string>;
+  /** true: accepts requests from web pages; false: refuses them (needs `relay`); null: not checked. */
+  browser: boolean | null;
+  /** true when `router` is the site's own relay. */
+  relayed: boolean;
+}
+export type Provider = RedirectProvider | PopupProvider | KeyProvider;
+type KeyProviderOpts = { model?: string; /** The site's own server that forwards to the provider. It sees the key. */ relay?: string };
+export function keyProvider(cfg: Partial<KeyProvider> & Pick<KeyProvider, "id" | "name" | "router" | "model" | "keyUrl"> & { relay?: string }): KeyProvider;
+export function openai(opts?: KeyProviderOpts): KeyProvider;
+export function anthropic(opts?: KeyProviderOpts): KeyProvider;
+export function gemini(opts?: KeyProviderOpts): KeyProvider;
+export function xai(opts?: KeyProviderOpts): KeyProvider;
+export function deepseek(opts?: KeyProviderOpts): KeyProvider;
+export function fireworks(opts?: KeyProviderOpts): KeyProvider;
+export function cerebras(opts?: KeyProviderOpts): KeyProvider;
+export function keyProviders(): KeyProvider[];
+/** Authorization, Content-Type and any header the setup's provider needs from a browser. */
+export function headersFor(setup: { key?: string; router?: string } | null, providers?: Provider[]): Record<string, string>;
+/** Mark a model busy at a router (5 minutes when not given, one hour at most). The panel leaves it out of its list meanwhile. */
+export function markModelBusy(router: string, model: string, opts?: { retryAfterMs?: number; status?: number }): void;
+export function clearModelBusy(router: string, model: string): void;
+/** When the model comes back (ms since epoch), or 0 when it's usable. */
+export function modelBusyUntil(router: string, model: string): number;
+export function nextModelReturn(): number;
+export function retryAfterMs(response: Response): number | undefined;
+/** 429 or 5xx marks the setup's model busy (for its Retry-After), 402 or 404 for an hour; a success notes it as working. */
+export function reportModelResult(setup: { router: string; model: string } | null, response: Response): boolean;
+/** Ask a model for a few tokens: notes it as working, or busy (429, 5xx) or left out for an hour (other errors). */
+export function checkModel(setup: { key?: string; router: string; model: string }, opts?: { providers?: Provider[]; fetch?: typeof fetch; timeoutMs?: number }): Promise<{ ok: boolean; status?: number; reason?: "unreachable" }>;
+/** Note that a model answered, so the panel lists it for a few hours. */
+export function markModelWorks(router: string, model: string): void;
+/** Whether a model answered a check or a call in the last few hours. */
+export function modelWorks(router: string, model: string): boolean;
+/** POST {router}/chat/completions with the setup's key, model and headers, and report the result. */
+export function callModel(setup: { key?: string; router: string; model: string }, body: Record<string, unknown>, opts?: { providers?: Provider[]; fetch?: typeof fetch; signal?: AbortSignal }): Promise<Response>;
+export const MODEL_STATUS_EVENT: "llm-model-status";
+/** Run fn whenever a model is marked busy or usable in this tab. Returns an unsubscribe. */
+export function onModelStatus(fn: () => void): () => void;
+/** Check a pasted key against the provider, then save it. Nothing is saved unless the provider accepts it. */
+export function connectWithKey(provider: KeyProvider, key: string, opts?: { store?: Store; fetch?: typeof fetch }):
+  Promise<{ providerId: string; status: "connected"; profile: Profile; models: string[] } | { providerId: string; status: "error"; code: "key_empty" | "key_prefix" | "server_only" | "key_refused" | "key_http" | "key_unreachable" | "save_failed"; httpStatus?: number }>;
 
 export function pkceProvider(cfg: Partial<RedirectProvider> & Pick<RedirectProvider, "id" | "name" | "router" | "model" | "authorize" | "exchange">): RedirectProvider;
 export function popupProvider(cfg: Partial<PopupProvider> & Pick<PopupProvider, "id" | "name" | "router" | "model" | "origin" | "url" | "accept">): PopupProvider;
@@ -88,7 +157,7 @@ export function openrouter(opts?: { model?: string; limit?: string | null; expir
 export function packetwraithPay(opts: { app: string; wallet?: string; router?: string; model?: string; services?: string[] }): PopupProvider;
 export function defaultProviders(): Provider[];
 
-// Optional providers (none is in defaultProviders()). See README "More providers".
+// Optional providers (none is in defaultProviders()). See docs/guide.md, "More providers".
 /** NanoGPT: no registration. The visitor sets a daily, weekly or monthly cap on NanoGPT's consent screen. */
 export function nanogpt(opts?: { model?: string; scope?: string }): RedirectProvider;
 /** Poe: register a client at poe.com/api/clients and pass its ID. */
@@ -125,7 +194,7 @@ export interface SignIn {
   reopen(): boolean;
   cancel(): void;
 }
-export function availability(provider: Provider): { ok: boolean; reason?: "insecure" | "framed" | "no_popup" };
+export function availability(provider: Provider): { ok: boolean; reason?: "insecure" | "framed" | "no_popup" | "server_only" };
 /**
  * Start a sign-in from a click: opens the provider in a new tab (or a small window).
  * By default a key this browser already holds for the provider (and region) is checked and
@@ -135,10 +204,10 @@ export function availability(provider: Provider): { ok: boolean; reason?: "insec
  */
 export function startSignIn(provider: Provider, opts?: {
   regionId?: string; siteName?: string; store?: Store; fetch?: typeof fetch; sameTab?: boolean;
-  reuse?: boolean; limit?: string | number | null; expiration?: KeyExpiration | null; revokeReplaced?: boolean;
+  reuse?: boolean; limit?: string | number | null; expiration?: KeyExpiration | null; limitReset?: LimitReset | null; revokeReplaced?: boolean;
 }): SignIn;
 /** The limit and expiry a provider's sign-in will be asked for, after checking them against what it takes. */
-export function keyOptionsFor(provider: Provider, asked?: { limit?: string | number | null; expiration?: string | null }): { limit?: string; expiration?: string };
+export function keyOptionsFor(provider: Provider, asked?: { limit?: string | number | null; expiration?: string | null; limitReset?: string | null }): { limit?: string; expiration?: string; limitReset?: LimitReset };
 /** The key this browser holds for a provider and account region, or null. */
 export function savedKeyFor(provider: Provider, opts?: { store?: Store; regionId?: string }): Profile | null;
 /** Whether a saved key still works: valid true, false (refused, expired, spent) or null (couldn't tell). */
@@ -157,8 +226,10 @@ export function startPopup(provider: PopupProvider, opts?: { store?: Store }): P
 export function checkAddress(value: string, opts?: { key?: string }):
   | { ok: true; url: string }
   | { ok: false; reason: "empty" | "invalid" | "scheme" | "mixed" | "key-in-url" };
-export function testConnection(router: string, key?: string, opts?: { fetch?: typeof fetch; timeoutMs?: number }):
-  Promise<{ ok: boolean; status?: number; ms?: number; models: string[]; reason?: "refused" | "unreachable" | "http" }>;
+/** Whether a model can answer a chat: false for picture, sound and embedding models. Takes an id or a /models entry. */
+export function isChatModel(model: string | { id?: string; name?: string; type?: string; modality?: string; output_modalities?: string[]; architecture?: { modality?: string; output_modalities?: string[] } }): boolean;
+export function testConnection(router: string, key?: string, opts?: { fetch?: typeof fetch; timeoutMs?: number; headers?: Record<string, string> }):
+  Promise<{ ok: boolean; status?: number; ms?: number; models: string[]; prices?: Record<string, number>; reason?: "refused" | "unreachable" | "http" }>;
 
 export interface SpecCheck {
   id: "key-not-in-url" | "key-not-in-cookie" | "key-matches-router" | "profiles-deletable" | "secure-context" | "not-framed" | "no-third-party-scripts" | "csp" | string;

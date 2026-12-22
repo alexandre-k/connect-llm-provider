@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Interactive Prototype (Shadow DOM) — connect-llm-provider</title>
+  <link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Spline+Sans+Mono:wght@500&display=swap" rel="stylesheet">
+  <style>
+    body {
+      margin: 0;
+      padding: 8px;
+      background: transparent;
+      font-family: "Commissioner", system-ui, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+    .proto-bar {
+      width: 100%;
+      max-width: 420px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: #F2F4F6;
+      border: 1px solid #D4DCE0;
+      align-items: center;
+      justify-content: space-between;
+      box-sizing: border-box;
+    }
+    .proto-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      align-items: center;
+    }
+    .proto-btn {
+      min-height: 32px;
+      padding: 4px 9px;
+      border-radius: 6px;
+      border: 1px solid #BFC8CC;
+      background: #FFFFFF;
+      color: #191C1E;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .proto-btn[aria-pressed="true"] {
+      background: #004659;
+      color: #FFFFFF;
+      border-color: #004659;
+    }
+    .proto-btn:focus-visible {
+      outline: 2px solid #004659;
+      outline-offset: 2px;
+    }
+    connect-llm-provider.brand-theme {
+      --clp-bg: #FAF5FF;
+      --clp-surface: #FFFFFF;
+      --clp-surface-2: #F5F0FA;
+      --clp-hover: #EDE4F7;
+      --clp-ink: #1F122B;
+      --clp-muted: #534263;
+      --clp-line: #DFD2EC;
+      --clp-line-strong: #7E6694;
+      --clp-accent: #6B21A8;
+      --clp-accent-hover: #581C87;
+      --clp-on-accent: #FFFFFF;
+      --clp-radius: 20px;
+    }
+    .host-slot-card {
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px dashed #70787C;
+      background: #F2F4F6;
+      color: #40484C;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 0.8125rem;
+    }
+    .host-slot-title { font-weight: 600; color: #191C1E; }
+    .host-slot-badge {
+      padding: 2px 8px;
+      border-radius: 9999px;
+      border: 1px solid #70787C;
+      font-size: 0.75rem;
+      font-weight: 500;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="proto-bar" role="toolbar" aria-label="Prototype controls">
+    <div class="proto-group" aria-label="Theme">
+      <button type="button" class="proto-btn" data-theme="light" aria-pressed="true">Light</button>
+      <button type="button" class="proto-btn" data-theme="dark" aria-pressed="false">Dark</button>
+      <button type="button" class="proto-btn" data-theme="brand" aria-pressed="false">Brand</button>
+    </div>
+    <div class="proto-group" aria-label="Simulate edge states">
+      <button type="button" class="proto-btn" data-sim="popup-blocked">Popup blocked</button>
+      <button type="button" class="proto-btn" data-sim="insecure">Insecure page</button>
+      <button type="button" class="proto-btn" data-sim="reset">Reset</button>
+    </div>
+  </div>
+
+  <!-- Self-contained Shadow DOM Web Component -->
+  <connect-llm-provider id="clp-demo">
+    <div slot="before-providers" class="host-slot-card">
+      <span class="host-slot-title">Built-in helper</span>
+      <span class="host-slot-badge">Coming soon</span>
+    </div>
+  </connect-llm-provider>
+
+  <script>
+    (function () {
+      const COMPONENT_CSS = `
+        :host {
+          --clp-bg: #F8F9FB;
+          --clp-surface: #FFFFFF;
+          --clp-surface-2: #F2F4F6;
+          --clp-hover: #E7E8EA;
+          --clp-ink: #191C1E;
+          --clp-muted: #40484C;
+          --clp-line: #D4DCE0;
+          --clp-line-strong: #70787C;
+          --clp-accent: #004659;
+          --clp-accent-hover: #155E75;
+          --clp-on-accent: #FFFFFF;
+          --clp-success: #166534;
+          --clp-success-bg: #DCFCE7;
+          --clp-success-ink: #14532D;
+          --clp-warning: #92400E;
+          --clp-warning-bg: #FEF3C7;
+          --clp-warning-ink: #78350F;
+          --clp-danger: #BA1A1A;
+          --clp-danger-bg: #FFDAD6;
+          --clp-danger-ink: #93000A;
+          --clp-on-danger: #FFFFFF;
+          --clp-radius: 12px;
+          --clp-font-body: "Commissioner", system-ui, -apple-system, sans-serif;
+          --clp-font-display: "Albert Sans", system-ui, -apple-system, sans-serif;
+          --clp-font-mono: "Spline Sans Mono", ui-monospace, monospace;
+
+          display: block;
+          width: 100%;
+          max-width: 420px;
+          min-width: 0;
+          box-sizing: border-box;
+          font-family: var(--clp-font-body);
+          color: var(--clp-ink);
+          line-height: 1.45;
+          -webkit-font-smoothing: antialiased;
+        }
+        :host([theme="dark"]), :host-context(html.dark) {
+          --clp-bg: #111415;
+          --clp-surface: #191C1E;
+          --clp-surface-2: #222628;
+          --clp-hover: #2C3134;
+          --clp-ink: #E1E3E4;
+          --clp-muted: #BFC8CC;
+          --clp-line: #363C40;
+          --clp-line-strong: #8A9296;
+          --clp-accent: #91CFEA;
+          --clp-accent-hover: #BAEAFF;
+          --clp-on-accent: #003545;
+          --clp-success: #86EFAC;
+          --clp-success-bg: #143320;
+          --clp-success-ink: #DCFCE7;
+          --clp-warning: #FCD34D;
+          --clp-warning-bg: #3B2806;
+          --clp-warning-ink: #FEF3C7;
+          --clp-danger: #FFB4AB;
+          --clp-danger-bg: #541414;
+          --clp-danger-ink: #FFDAD6;
+          --clp-on-danger: #690005;
+        }
+        *, *::before, *::after { box-sizing: border-box; }
+        .clp-panel {
+          background: var(--clp-surface);
+          color: var(--clp-ink);
+          border: 1px solid var(--clp-line);
+          border-radius: var(--clp-radius);
+          padding: 20px;
+          display: flex;
+          flex-direction: column;
+          gap: 16px;
+          box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 8px 24px rgba(15, 23, 42, 0.04);
+        }
+        .clp-header { display: flex; flex-direction: column; gap: 6px; }
+        .clp-title {
+          margin: 0;
+          font-family: var(--clp-font-display);
+          font-size: 1.25rem;
+          font-weight: 700;
+          line-height: 1.25;
+          letter-spacing: -0.015em;
+          color: var(--clp-ink);
+        }
+        .clp-subtitle { margin: 0; font-size: 0.875rem; color: var(--clp-muted); }
+        .clp-status-line {
+          display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
+          margin-top: 4px; padding: 8px 10px;
+          background: var(--clp-surface-2); border: 1px solid var(--clp-line);
+          border-radius: calc(var(--clp-radius) * 0.67);
+          font-size: 0.8125rem; color: var(--clp-muted);
+        }
+        .clp-status-dot { width: 8px; height: 8px; border-radius: 9999px; background: var(--clp-line-strong); flex-shrink: 0; }
+        .clp-status-dot--active { background: var(--clp-success); }
+        .clp-status-dot--busy { background: var(--clp-warning); }
+        .clp-status-text { color: var(--clp-ink); font-weight: 500; word-break: break-word; }
+        .clp-mono { font-family: var(--clp-font-mono); font-size: 0.78em; font-variant-numeric: tabular-nums; }
+        .clp-link {
+          color: var(--clp-accent); font-weight: 600; text-decoration: underline; text-underline-offset: 2px;
+          display: inline-flex; align-items: center; min-height: 44px; padding: 4px 2px;
+        }
+        .clp-link:hover { color: var(--clp-accent-hover); }
+        .clp-notice {
+          display: flex; flex-direction: column; gap: 10px; padding: 12px 14px;
+          border-radius: calc(var(--clp-radius) * 0.67); border: 1px solid var(--clp-line); font-size: 0.875rem;
+        }
+        .clp-notice-title { margin: 0; font-weight: 700; font-size: 0.875rem; }
+        .clp-notice-desc { margin: 0; font-size: 0.8125rem; }
+        .clp-notice--success { background: var(--clp-success-bg); color: var(--clp-success-ink); border-color: var(--clp-success); }
+        .clp-notice--neutral { background: var(--clp-surface-2); color: var(--clp-ink); border-color: var(--clp-line-strong); }
+        .clp-notice--error { background: var(--clp-danger-bg); color: var(--clp-danger-ink); border-color: var(--clp-danger); }
+        .clp-providers { display: flex; flex-direction: column; gap: 12px; }
+        .clp-tile {
+          background: var(--clp-surface); border: 1px solid var(--clp-line);
+          border-radius: calc(var(--clp-radius) * 0.83); padding: 14px;
+          display: flex; flex-direction: column; gap: 12px;
+          transition: border-color 120ms ease-out, background-color 120ms ease-out;
+        }
+        .clp-tile--connected { border-color: var(--clp-accent); }
+        .clp-tile--disabled { background: var(--clp-surface-2); opacity: 0.88; }
+        .clp-tile-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+        .clp-provider-id { display: flex; align-items: flex-start; gap: 10px; min-width: 0; flex: 1; }
+        .clp-mark {
+          width: 38px; height: 38px; border-radius: calc(var(--clp-radius) * 0.67);
+          background: var(--clp-surface-2); border: 1px solid var(--clp-line); color: var(--clp-ink);
+          font-family: var(--clp-font-display); font-weight: 700; font-size: 0.875rem;
+          display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+        }
+        .clp-provider-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+        .clp-provider-name-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+        .clp-provider-name { margin: 0; font-family: var(--clp-font-display); font-size: 1rem; font-weight: 700; color: var(--clp-ink); }
+        .clp-provider-by { margin: 0; font-size: 0.78125rem; color: var(--clp-muted); }
+        .clp-provider-fact { margin: 2px 0 0 0; font-size: 0.8125rem; color: var(--clp-ink); }
+        .clp-badge {
+          display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px;
+          border-radius: 9999px; font-size: 0.75rem; font-weight: 600; line-height: 1.4;
+        }
+        .clp-badge--success { background: var(--clp-success-bg); color: var(--clp-success-ink); }
+        .clp-badge--accent { background: var(--clp-accent); color: var(--clp-on-accent); }
+        .clp-badge--neutral { background: var(--clp-surface-2); color: var(--clp-muted); border: 1px solid var(--clp-line); }
+        .clp-region-group {
+          display: inline-flex; align-items: center; background: var(--clp-surface-2);
+          border: 1px solid var(--clp-line); border-radius: calc(var(--clp-radius) * 0.67);
+          padding: 3px; gap: 3px; width: fit-content;
+        }
+        .clp-region-btn {
+          min-height: 44px; padding: 6px 12px; border: 0;
+          border-radius: calc(var(--clp-radius) * 0.5); background: transparent; color: var(--clp-muted);
+          font-family: var(--clp-font-body); font-size: 0.8125rem; font-weight: 600; cursor: pointer;
+        }
+        .clp-region-btn[aria-pressed="true"] {
+          background: var(--clp-surface); color: var(--clp-ink); box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+        }
+        .clp-btn {
+          display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+          min-height: 44px; padding: 10px 14px; border-radius: calc(var(--clp-radius) * 0.67);
+          font-family: var(--clp-font-body); font-size: 0.875rem; font-weight: 600; line-height: 1.2;
+          cursor: pointer; border: 1px solid transparent; text-decoration: none;
+          transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
+        }
+        .clp-btn-primary { background: var(--clp-accent); color: var(--clp-on-accent); width: 100%; }
+        .clp-btn-primary:hover:not(:disabled) { background: var(--clp-accent-hover); }
+        .clp-btn-secondary { background: var(--clp-surface); color: var(--clp-ink); border-color: var(--clp-line-strong); }
+        .clp-btn-secondary:hover:not(:disabled) { background: var(--clp-hover); }
+        .clp-btn-danger { background: var(--clp-danger); color: var(--clp-on-danger); }
+        .clp-btn-danger-outline { background: var(--clp-surface); color: var(--clp-danger); border-color: var(--clp-danger); }
+        .clp-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+        .clp-btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+        .clp-btn-row > .clp-btn { flex: 1 1 auto; }
+        .clp-limits {
+          display: flex; flex-direction: column; gap: 10px; padding: 12px;
+          background: var(--clp-surface-2); border: 1px solid var(--clp-line);
+          border-radius: calc(var(--clp-radius) * 0.67);
+        }
+        .clp-limits-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+        @media (min-width: 360px) { .clp-limits-grid--2col { grid-template-columns: 1fr 1fr; } }
+        .clp-field { display: flex; flex-direction: column; gap: 4px; }
+        .clp-label { font-size: 0.78125rem; font-weight: 600; color: var(--clp-ink); }
+        .clp-input, .clp-select {
+          width: 100%; min-height: 44px; padding: 8px 10px;
+          border-radius: calc(var(--clp-radius) * 0.58); border: 1px solid var(--clp-line-strong);
+          background: var(--clp-surface); color: var(--clp-ink); font-family: var(--clp-font-body); font-size: 0.875rem;
+        }
+        .clp-note { margin: 0; font-size: 0.78125rem; color: var(--clp-muted); }
+        .clp-waiting-box {
+          padding: 12px; border-radius: calc(var(--clp-radius) * 0.67);
+          background: var(--clp-surface-2); border: 1px solid var(--clp-line);
+          display: flex; flex-direction: column; gap: 10px; font-size: 0.84375rem; color: var(--clp-ink);
+        }
+        .clp-unavailable-reason {
+          margin: 0; padding: 8px 10px; border-radius: calc(var(--clp-radius) * 0.58);
+          background: var(--clp-surface); border: 1px solid var(--clp-line); font-size: 0.8125rem; color: var(--clp-muted);
+        }
+        .clp-connected-details {
+          display: flex; flex-direction: column; gap: 12px; padding-top: 8px; border-top: 1px solid var(--clp-line);
+        }
+        .clp-limit-summary { margin: 0; font-size: 0.84375rem; font-weight: 500; color: var(--clp-ink); font-variant-numeric: tabular-nums; }
+        .clp-test-result {
+          padding: 8px 10px; border-radius: calc(var(--clp-radius) * 0.58);
+          font-size: 0.8125rem; font-weight: 500; display: flex; align-items: center; gap: 8px;
+        }
+        .clp-test-result--ok { background: var(--clp-success-bg); color: var(--clp-success-ink); }
+        .clp-test-result--fail { background: var(--clp-danger-bg); color: var(--clp-danger-ink); }
+        .clp-saved-section {
+          display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid var(--clp-line);
+        }
+        .clp-section-heading { margin: 0; font-family: var(--clp-font-display); font-size: 0.875rem; font-weight: 700; color: var(--clp-ink); }
+        .clp-saved-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+        .clp-saved-row {
+          padding: 10px 12px; border-radius: calc(var(--clp-radius) * 0.67);
+          border: 1px solid var(--clp-line); background: var(--clp-surface-2);
+          display: flex; flex-direction: column; gap: 8px;
+        }
+        .clp-saved-row-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+        .clp-saved-name { font-weight: 700; font-size: 0.875rem; color: var(--clp-ink); }
+        .clp-saved-meta { font-size: 0.78125rem; color: var(--clp-muted); word-break: break-word; }
+        .clp-confirm-box {
+          padding: 12px; border-radius: calc(var(--clp-radius) * 0.67);
+          border: 1px solid var(--clp-danger); background: var(--clp-danger-bg); color: var(--clp-danger-ink);
+          display: flex; flex-direction: column; gap: 10px;
+        }
+        .clp-confirm-text { margin: 0; font-size: 0.84375rem; font-weight: 600; }
+        .clp-footer { padding-top: 10px; border-top: 1px solid var(--clp-line); font-size: 0.78125rem; color: var(--clp-muted); }
+        .clp-footer p { margin: 0; }
+        :is(button, a, input, select):focus-visible { outline: 2px solid var(--clp-accent); outline-offset: 2px; }
+        @media (prefers-reduced-motion: reduce) {
+          *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; }
+        }
+      `;
+
+      const PROVIDERS = {
+        openrouter: {
+          id: 'openrouter', mark: 'OR', name: 'OpenRouter', site: 'openrouter.ai',
+          fact: 'Starts on a free model with a daily limit', hasLimits: true,
+          models: ['anthropic/claude-sonnet-4', 'openai/gpt-4.1-mini', 'google/gemini-2.5-flash'],
+          keyEnding: 'abcd'
+        },
+        mistral: {
+          id: 'mistral', mark: 'MI', name: 'Mistral', site: 'mistral.ai',
+          fact: 'Pay-as-you-go account with region choice', hasRegion: true, hasLimits: false,
+          models: ['mistral-large-latest', 'mistral-small-latest'], keyEnding: '7e19'
+        },
+        pollinations: {
+          id: 'pollinations', mark: 'PL', name: 'Pollinations', site: 'pollinations.ai',
+          fact: 'Uses pollen balance from your wallet', hasLimits: false,
+          models: ['openai-large', 'deepseek-r1'], keyEnding: '8f2c'
+        }
+      };
+
+      class ConnectLlmProvider extends HTMLElement {
+        constructor() {
+          super();
+          this.attachShadow({ mode: 'open' });
+          this.state = {
+            insecure: false,
+            connectedId: null,
+            waitingId: null,
+            notice: null,
+            testResult: null,
+            testRefusedNext: false,
+            mistralRegion: 'US',
+            limits: { amount: '10.00', reset: 'monthly', expiry: '30d' },
+            confirmForgetAll: false,
+            saved: []
+          };
+        }
+
+        connectedCallback() {
+          this.render();
+          this.shadowRoot.addEventListener('click', (e) => this.handleClick(e));
+          this.shadowRoot.addEventListener('change', (e) => this.handleChange(e));
+        }
+
+        getSaved(id) {
+          return this.state.saved.find((s) => s.id === id);
+        }
+
+        formatLimitSummary() {
+          const amt = this.state.limits.amount ? '$' + Number(this.state.limits.amount).toFixed(2) : 'No limit';
+          const rst = this.state.limits.reset === 'never' ? 'no reset' : 'resets ' + this.state.limits.reset;
+          return `Limit: ${amt} (${rst}) · expires 12/31/2027`;
+        }
+
+        handleChange(e) {
+          if (e.target.id === 'limit-usd') this.state.limits.amount = e.target.value;
+          if (e.target.id === 'limit-reset') this.state.limits.reset = e.target.value;
+          if (e.target.id === 'limit-expiry') this.state.limits.expiry = e.target.value;
+          if (e.target.dataset.action === 'change-model' && this.state.connectedId) {
+            const s = this.getSaved(this.state.connectedId);
+            if (s) s.model = e.target.value;
+            this.render();
+          }
+        }
+
+        handleClick(e) {
+          const btn = e.target.closest('[data-action]');
+          if (!btn) return;
+          const action = btn.dataset.action;
+          const pid = btn.dataset.provider;
+          const st = this.state;
+
+          if (action === 'region') {
+            st.mistralRegion = btn.dataset.region;
+          } else if (action === 'connect') {
+            const existing = this.getSaved(pid);
+            if (existing) {
+              st.connectedId = pid;
+              st.testResult = null;
+              st.notice = { type: 'neutral', text: 'Connected with the key already saved in this browser. No new key was made.' };
+            } else {
+              st.waitingId = pid;
+              st.notice = null;
+            }
+          } else if (action === 'new-key') {
+            st.connectedId = null;
+            st.waitingId = pid;
+            st.notice = null;
+            st.testResult = null;
+          } else if (action === 'approve-now') {
+            const p = PROVIDERS[pid];
+            const existing = this.getSaved(pid);
+            const limitText = p.hasLimits ? this.formatLimitSummary() : 'Wallet-managed spending limit';
+            if (!existing) {
+              st.saved.push({ id: pid, model: p.models[0], keyEnding: p.keyEnding, limitText });
+            } else {
+              existing.limitText = limitText;
+            }
+            st.waitingId = null;
+            st.connectedId = pid;
+            st.testResult = null;
+            st.notice = { type: 'success', text: `Connected to ${p.name}. Your key is saved in this browser.` };
+          } else if (action === 'cancel-wait') {
+            st.waitingId = null;
+            st.notice = { type: 'neutral', text: 'The sign-in was cancelled. Nothing changed.' };
+          } else if (action === 'test-conn') {
+            if (!st.testRefusedNext) {
+              st.testResult = { ok: true, text: `Working — ${PROVIDERS[st.connectedId].name} replied in 310 ms.` };
+            } else {
+              st.testResult = { ok: false, text: 'Refused with error 401 — key expired or revoked.' };
+            }
+            st.testRefusedNext = !st.testRefusedNext;
+          } else if (action === 'disconnect') {
+            st.connectedId = null;
+            st.testResult = null;
+            st.notice = { type: 'neutral', text: 'Disconnected. Your key remains saved in this browser.' };
+          } else if (action === 'use-saved') {
+            st.connectedId = pid;
+            st.testResult = null;
+            st.notice = { type: 'neutral', text: 'Connected with the key already saved in this browser. No new key was made.' };
+          } else if (action === 'remove-saved') {
+            st.saved = st.saved.filter((s) => s.id !== pid);
+            if (st.connectedId === pid) st.connectedId = null;
+            if (st.saved.length === 0) st.confirmForgetAll = false;
+          } else if (action === 'ask-forget-all') {
+            st.confirmForgetAll = true;
+          } else if (action === 'keep-them') {
+            st.confirmForgetAll = false;
+          } else if (action === 'confirm-forget') {
+            st.saved = [];
+            st.connectedId = null;
+            st.confirmForgetAll = false;
+            st.testResult = null;
+            st.notice = { type: 'neutral', text: 'All saved setups were removed from this browser.' };
+          } else if (action === 'try-again') {
+            st.notice = null;
+          }
+          this.render();
+        }
+
+        render() {
+          const st = this.state;
+          const activeSaved = st.connectedId ? this.getSaved(st.connectedId) : null;
+          const activeProv = st.connectedId ? PROVIDERS[st.connectedId] : null;
+
+          let statusDotClass = 'clp-status-dot';
+          let statusText = 'Not connected yet';
+          let manageLink = '';
+
+          if (st.waitingId) {
+            statusDotClass += ' clp-status-dot--busy';
+            statusText = `Connecting to ${PROVIDERS[st.waitingId].name}…`;
+          } else if (activeProv && activeSaved) {
+            statusDotClass += ' clp-status-dot--active';
+            statusText = `In use: ${activeProv.name} · ${activeSaved.model} · key <span class="clp-mono">…${activeSaved.keyEnding}</span> · goes to ${activeProv.site}`;
+            manageLink = `<a href="#manage" class="clp-link">Manage this key on ${activeProv.name}</a>`;
+          }
+
+          let noticeHtml = '';
+          if (st.notice) {
+            const cls = 'clp-notice clp-notice--' + st.notice.type;
+            const role = st.notice.type === 'error' ? 'alert' : 'status';
+            noticeHtml = `
+              <div class="${cls}" part="notice" role="${role}">
+                ${st.notice.title ? `<h3 class="clp-notice-title">${st.notice.title}</h3>` : ''}
+                <p class="clp-notice-desc">${st.notice.text}</p>
+                ${st.notice.type === 'error' ? `<div><button type="button" class="clp-btn clp-btn-danger" data-action="try-again">Try again</button></div>` : ''}
+              </div>
+            `;
+          }
+
+          const tilesHtml = Object.values(PROVIDERS).map((p) => {
+            const isConnected = st.connectedId === p.id;
+            const isWaiting = st.waitingId === p.id;
+            const saved = this.getSaved(p.id);
+
+            if (st.insecure) {
+              return `
+                <article class="clp-tile clp-tile--disabled" part="provider-tile" role="listitem" aria-disabled="true">
+                  <div class="clp-tile-head">
+                    <div class="clp-provider-id">
+                      <div class="clp-mark" aria-hidden="true">${p.mark}</div>
+                      <div class="clp-provider-meta">
+                        <h3 class="clp-provider-name">${p.name}</h3>
+                        <p class="clp-provider-by">by ${p.site}</p>
+                      </div>
+                    </div>
+                    <span class="clp-badge clp-badge--neutral">Unavailable</span>
+                  </div>
+                  <p class="clp-unavailable-reason">Sign-in needs this page open over https, or on localhost.</p>
+                  <button type="button" class="clp-btn clp-btn-primary" part="connect-button" disabled>Connect</button>
+                </article>
+              `;
+            }
+
+            if (isWaiting) {
+              return `
+                <article class="clp-tile" part="provider-tile" role="listitem">
+                  <div class="clp-tile-head">
+                    <div class="clp-provider-id">
+                      <div class="clp-mark" aria-hidden="true">${p.mark}</div>
+                      <div class="clp-provider-meta">
+                        <h3 class="clp-provider-name">${p.name}</h3>
+                        <p class="clp-provider-by">by ${p.site}</p>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="clp-waiting-box" role="status" aria-live="polite">
+                    <p style="margin:0;">Finish picking a spending limit in the <strong>${p.site}</strong> tab. This panel updates as soon as you approve.</p>
+                    <div class="clp-btn-row">
+                      <button type="button" class="clp-btn clp-btn-primary" data-action="approve-now" data-provider="${p.id}">Approve in popup</button>
+                      <button type="button" class="clp-btn clp-btn-secondary" data-action="cancel-wait">Cancel</button>
+                    </div>
+                  </div>
+                </article>
+              `;
+            }
+
+            if (isConnected && activeSaved) {
+              const optionsHtml = p.models.map((m) => `<option value="${m}" ${m === activeSaved.model ? 'selected' : ''}>${m}</option>`).join('');
+              const testHtml = st.testResult ? `
+                <div class="clp-test-result ${st.testResult.ok ? 'clp-test-result--ok' : 'clp-test-result--fail'}" role="${st.testResult.ok ? 'status' : 'alert'}">
+                  <span>${st.testResult.text}</span>
+                </div>
+              ` : '';
+              return `
+                <article class="clp-tile clp-tile--connected" part="provider-tile" role="listitem">
+                  <div class="clp-tile-head">
+                    <div class="clp-provider-id">
+                      <div class="clp-mark" aria-hidden="true">${p.mark}</div>
+                      <div class="clp-provider-meta">
+                        <div class="clp-provider-name-row">
+                          <h3 class="clp-provider-name">${p.name}</h3>
+                          <span class="clp-badge clp-badge--success">Connected</span>
+                        </div>
+                        <p class="clp-provider-by">by ${p.site}</p>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="clp-connected-details" part="connected-details">
+                    <p class="clp-limit-summary">${activeSaved.limitText}</p>
+                    <div class="clp-field">
+                      <label class="clp-label" for="model-select-${p.id}">Model</label>
+                      <select id="model-select-${p.id}" class="clp-select" data-action="change-model">${optionsHtml}</select>
+                    </div>
+                    <div class="clp-btn-row">
+                      <button type="button" class="clp-btn clp-btn-secondary" data-action="test-conn">Test connection</button>
+                      <button type="button" class="clp-btn clp-btn-danger" data-action="disconnect">Disconnect</button>
+                    </div>
+                    ${testHtml}
+                    <button type="button" class="clp-btn clp-btn-secondary" part="connect-button" data-action="new-key" data-provider="${p.id}">Get a new key</button>
+                    <p class="clp-note">Disconnect keeps the key saved in this browser; Remove below forgets it.</p>
+                  </div>
+                </article>
+              `;
+            }
+
+            const regionHtml = p.hasRegion ? `
+              <div class="clp-region-group" role="group" aria-label="Account region">
+                <button type="button" class="clp-region-btn" data-action="region" data-region="US" aria-pressed="${st.mistralRegion === 'US'}">US account</button>
+                <button type="button" class="clp-region-btn" data-action="region" data-region="EU" aria-pressed="${st.mistralRegion === 'EU'}">EU account</button>
+              </div>
+            ` : '';
+
+            const limitsHtml = p.hasLimits ? `
+              <div class="clp-limits" part="limit-fields">
+                <div class="clp-field">
+                  <label class="clp-label" for="limit-usd">Spending limit (USD)</label>
+                  <input id="limit-usd" class="clp-input" type="number" min="0" step="0.50" value="${st.limits.amount}" placeholder="No limit">
+                </div>
+                <div class="clp-limits-grid clp-limits-grid--2col">
+                  <div class="clp-field">
+                    <label class="clp-label" for="limit-reset">Limit starts over</label>
+                    <select id="limit-reset" class="clp-select">
+                      <option value="never" ${st.limits.reset === 'never' ? 'selected' : ''}>Never</option>
+                      <option value="daily" ${st.limits.reset === 'daily' ? 'selected' : ''}>Daily</option>
+                      <option value="weekly" ${st.limits.reset === 'weekly' ? 'selected' : ''}>Weekly</option>
+                      <option value="monthly" ${st.limits.reset === 'monthly' ? 'selected' : ''}>Monthly</option>
+                    </select>
+                  </div>
+                  <div class="clp-field">
+                    <label class="clp-label" for="limit-expiry">Key expires after</label>
+                    <select id="limit-expiry" class="clp-select">
+                      <option value="default" ${st.limits.expiry === 'default' ? 'selected' : ''}>Provider's default</option>
+                      <option value="7d" ${st.limits.expiry === '7d' ? 'selected' : ''}>7 days</option>
+                      <option value="30d" ${st.limits.expiry === '30d' ? 'selected' : ''}>30 days</option>
+                      <option value="90d" ${st.limits.expiry === '90d' ? 'selected' : ''}>90 days</option>
+                      <option value="never" ${st.limits.expiry === 'never' ? 'selected' : ''}>Never</option>
+                    </select>
+                  </div>
+                </div>
+                <p class="clp-note">These are suggested to ${p.name}, where you can still change them.</p>
+              </div>
+            ` : `<p class="clp-note">The wallet sets what the key may spend in its own window.</p>`;
+
+            const savedNote = saved ? `<p class="clp-note">A key (<span class="clp-mono">…${saved.keyEnding}</span>) is saved in this browser; Connect uses it again.</p>` : '';
+            const btnLabel = saved ? 'Use saved key' : 'Connect';
+
+            return `
+              <article class="clp-tile" part="provider-tile" role="listitem">
+                <div class="clp-tile-head">
+                  <div class="clp-provider-id">
+                    <div class="clp-mark" aria-hidden="true">${p.mark}</div>
+                    <div class="clp-provider-meta">
+                      <h3 class="clp-provider-name">${p.name}</h3>
+                      <p class="clp-provider-by">by ${p.site}</p>
+                      <p class="clp-provider-fact">${p.fact}</p>
+                    </div>
+                  </div>
+                </div>
+                ${regionHtml}
+                ${!saved ? limitsHtml : ''}
+                ${savedNote}
+                <button type="button" class="clp-btn clp-btn-primary" part="connect-button" data-action="connect" data-provider="${p.id}">${btnLabel}</button>
+              </article>
+            `;
+          }).join('');
+
+          let savedHtml = `<h3 class="clp-section-heading">Saved in this browser</h3>`;
+          if (st.saved.length === 0) {
+            savedHtml += `<p class="clp-note">No saved setups yet.</p>`;
+          } else {
+            const rows = st.saved.map((s) => {
+              const p = PROVIDERS[s.id];
+              const inUse = st.connectedId === s.id;
+              return `
+                <li class="clp-saved-row">
+                  <div class="clp-saved-row-top">
+                    <span class="clp-saved-name">${p.name}</span>
+                    ${inUse ? '<span class="clp-badge clp-badge--accent">In use</span>' : ''}
+                  </div>
+                  <div class="clp-saved-meta">${s.model} · ${p.site} · key <span class="clp-mono">…${s.keyEnding}</span></div>
+                  <div class="clp-btn-row">
+                    <button type="button" class="clp-btn clp-btn-secondary" data-action="use-saved" data-provider="${s.id}" ${inUse ? 'disabled' : ''}>Use</button>
+                    <button type="button" class="clp-btn clp-btn-danger-outline" data-action="remove-saved" data-provider="${s.id}">Remove</button>
+                  </div>
+                </li>
+              `;
+            }).join('');
+            savedHtml += `<ul class="clp-saved-list">${rows}</ul>`;
+
+            if (st.confirmForgetAll) {
+              savedHtml += `
+                <div class="clp-confirm-box" role="alertdialog" aria-labelledby="forget-confirm-title">
+                  <p id="forget-confirm-title" class="clp-confirm-text">Forget all saved setups? You will need to approve new keys to reconnect.</p>
+                  <div class="clp-btn-row">
+                    <button type="button" class="clp-btn clp-btn-danger" data-action="confirm-forget">Forget all</button>
+                    <button type="button" class="clp-btn clp-btn-secondary" data-action="keep-them">Keep them</button>
+                  </div>
+                </div>
+              `;
+            } else {
+              savedHtml += `<button type="button" class="clp-btn clp-btn-danger-outline" data-action="ask-forget-all">Forget all saved setups</button>`;
+            }
+          }
+
+          this.shadowRoot.innerHTML = `
+            <style>${COMPONENT_CSS}</style>
+            <div class="clp-panel" part="panel">
+              <header class="clp-header" part="header">
+                <h2 class="clp-title">Choose your AI</h2>
+                <p class="clp-subtitle">Pick a service and approve a key in its own window. Nothing is typed or copied.</p>
+                <div class="clp-status-line" part="status" role="status" aria-live="polite">
+                  <span class="${statusDotClass}" aria-hidden="true"></span>
+                  <span class="clp-status-text">${statusText}</span>
+                  ${manageLink}
+                </div>
+              </header>
+              ${noticeHtml}
+              <slot name="before-providers"></slot>
+              <div class="clp-providers" role="list">${tilesHtml}</div>
+              <slot name="after-providers"></slot>
+              <section class="clp-saved-section" part="saved-list" aria-label="Saved in this browser">${savedHtml}</section>
+              <footer class="clp-footer" part="footer">
+                <p>Keys stay in this browser and go only to the service you pick.</p>
+              </footer>
+            </div>
+          `;
+        }
+      }
+
+      customElements.define('connect-llm-provider', ConnectLlmProvider);
+
+      const host = document.getElementById('clp-demo');
+      document.querySelectorAll('[data-theme]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('[data-theme]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+          btn.setAttribute('aria-pressed', 'true');
+          const t = btn.dataset.theme;
+          host.removeAttribute('theme');
+          host.classList.remove('brand-theme');
+          if (t === 'dark') host.setAttribute('theme', 'dark');
+          if (t === 'brand') host.classList.add('brand-theme');
+        });
+      });
+
+      document.querySelectorAll('[data-sim]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const s = btn.dataset.sim;
+          if (s === 'popup-blocked') {
+            host.state.insecure = false;
+            host.state.waitingId = null;
+            host.state.notice = {
+              type: 'error',
+              title: "Access wasn't approved on OpenRouter",
+              text: 'The pop-up window was blocked by this browser.'
+            };
+          } else if (s === 'insecure') {
+            host.state.insecure = !host.state.insecure;
+            host.state.waitingId = null;
+            host.state.connectedId = null;
+            host.state.notice = null;
+          } else if (s === 'reset') {
+            host.state = {
+              insecure: false, connectedId: null, waitingId: null, notice: null,
+              testResult: null, testRefusedNext: false, mistralRegion: 'US',
+              limits: { amount: '10.00', reset: 'monthly', expiry: '30d' },
+              confirmForgetAll: false, saved: []
+            };
+          }
+          host.render();
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

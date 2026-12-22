@@ -1,366 +1,122 @@
 # connect-llm-provider
 
-**Let visitors use their own LLM provider on your site, by signing in with OAuth.** A drop-in
-web component and a small headless library for agentic websites. A visitor signs in with their
-own AI account, approves a key and its spending limit on the provider's site, and comes right
-back. There is no key to copy. Keys stay in the visitor's browser and go only to the provider
-they picked.
+**Let your visitors bring their own AI.** One HTML tag gives your site a "Choose your AI"
+panel. Visitors sign in with their own AI account, approve a key with a spending limit, and
+come straight back. Your site gets a working model. You get no API bill, no backend and no
+keys on your servers.
 
-(Earlier versions were published as `byok-connect`.)
+[![npm](https://img.shields.io/npm/v/connect-llm-provider)](https://www.npmjs.com/package/connect-llm-provider)
+[![license](https://img.shields.io/npm/l/connect-llm-provider)](https://github.com/alexandre-k/connect-llm-provider/blob/master/LICENSE)
+![dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
+![types](https://img.shields.io/badge/types-included-blue)
 
-- **Built-in providers**: Otari by Mozilla.ai (US and EU accounts), OpenRouter, and the
-  Packetwraith Pay credits wallet. **Optional**, off unless you add them: NanoGPT, Poe,
-  Hugging Face Inference Providers and Pollinations (see [More providers](#more-providers-optional)).
-  Add your own in a few lines with `pkceProvider()` (OAuth 2.0 + PKCE) or `popupProvider()`
-  (popup + postMessage).
-- **Errors handled for you**: every way a sign-in can stop (denied, cancelled, pop-up
-  blocked, wrong state, wrong issuer, expired, storage blocked, insecure page, framed page)
-  has a code and a plain sentence the visitor can act on (`messageFor(code)`).
-- **Testable**: `testConnection()` checks the key against the provider and lists its models;
-  `specChecks()` checks a page against the Open Agentic Web key rules, for your test suite.
-- **Compliant with the Open Agentic Web MVP Profile 0.3** (Cognizant AI Lab), sections 4 and 5;
-  see below.
-- **No dependencies, no build step.** Plain ES modules, a custom element with Shadow DOM,
-  no `innerHTML` (works under Trusted Types) and a constructed stylesheet (works under
-  `style-src 'self'`). Translatable, light and dark themes.
-- **Works with the agentic-web / nsDeploy browser runtime**: it saves setups where that
-  runtime reads them (`nsweb-byok-profiles-v1`), so no glue code is needed.
+![The "Choose your AI" panel](https://raw.githubusercontent.com/alexandre-k/connect-llm-provider/master/design/screen.png)
 
-## Install
+## Two lines, and you're done
+
+```html
+<connect-llm-provider simple></connect-llm-provider>
+<script type="module" src="https://cdn.jsdelivr.net/npm/connect-llm-provider@0.4/src/define.js"></script>
+```
+
+That's a working sign-in with Otari and OpenRouter. Then call the model with the visitor's key:
+
+```js
+import { createStore, callModel } from "connect-llm-provider";
+
+const setup = createStore().active(); // { key, router, model }, or null before they connect
+const reply = await callModel(setup, { messages: [{ role: "user", content: "Hello!" }] });
+```
 
 ```sh
 npm install connect-llm-provider
 ```
 
-## Use
+## Why sites use it
 
-```html
-<connect-llm-provider site-name="My Site" reload></connect-llm-provider>
+- **Your visitors pay for their own AI.** Each visitor uses their own account and free tier,
+  so a popular feature never becomes a surprise bill for you.
+- **No key to copy.** With an OAuth provider, the visitor approves a key on the provider's
+  site, with a limit and an expiry they choose, and the panel gets it. Paste-a-key providers
+  are there too, for OpenAI, Anthropic and friends.
+- **No backend.** Everything runs in the browser: OAuth 2.0 with PKCE, no client secret, no
+  proxy. Keys go only from the visitor's browser to their provider.
+- **Only models that work.** The model list shows only models that answer the visitor's key
+  right now. A busy or broken model is skipped, and the panel switches to one that answers.
+- **Every error has a plain sentence.** Pop-up blocked, sign-in cancelled, key expired, no
+  credit left: the visitor always reads what happened and what to do.
+- **Optional encryption.** Visitors can lock their saved keys with a passphrase
+  (PBKDF2 and AES-GCM, through Web Crypto).
+- **Zero dependencies, no build step.** A standard web component with Shadow DOM, no
+  `innerHTML`, and a stylesheet that works under a strict Content Security Policy.
 
-<script type="module">
-  import { defineConnectLlmProvider, otari, openrouter, finishSignIn } from "connect-llm-provider";
+## 14 providers out of the box
 
-  const providers = [otari(), openrouter()];
-  // Run once at page start, before anything reads the saved setup: it finishes a
-  // sign-in the visitor is coming back from (and does nothing otherwise). In the
-  // sign-in tab itself it hands the reply to the page that opened it ("relayed") and
-  // closes that tab.
-  const result = await finishSignIn({ providers });
-
-  defineConnectLlmProvider();
-  const panel = document.querySelector("connect-llm-provider");
-  panel.providers = providers;
-  if (result) panel.showResult(result, { apply: false });
-
-  panel.addEventListener("llm-apply", (e) => {
-    // e.detail.setup = { name, router, model, provider, hasKey, keyHint }
-    // The key itself is never in an event. Read it where you call the model:
-  });
-</script>
-```
-
-Where you call the model:
-
-```js
-import { createStore } from "connect-llm-provider/headless";
-const setup = createStore().active(); // { key, router, model }, or null when not connected
-if (!setup) throw new Error("Choose an AI first"); // the spec asks for a clear message
-await fetch(`${setup.router}/chat/completions`, {
-  method: "POST",
-  headers: { Authorization: `Bearer ${setup.key}`, "Content-Type": "application/json" },
-  body: JSON.stringify({ model: setup.model, messages }),
-});
-```
-
-Each provider tile has its own Connect button. Above it, for Otari and OpenRouter, the visitor
-picks the new key's spending limit (USD) and expiry; they are suggested to the provider, and
-the visitor can still change them on its consent screen. While the visitor approves on the
-provider's site, the tile shows "Connecting…" with "Open tab again" and "Cancel". When they come back the
-panel shows a notice ("Connected to Otari…", "The Otari sign-in was cancelled…", or an alert
-with the reason), the connected tile (limit, model, test, disconnect) and the setups saved in
-this browser.
-
-### One key per provider, reused
-
-A key this browser already holds for a provider (and Otari account region) is used again.
-Connect then checks it with the provider instead of opening a sign-in, so reconnecting makes
-no new key. If the provider no longer accepts it (expired, revoked, or out of credit), it is
-removed and the panel says so; the next Connect makes a new key. "Get a new key" always makes
-a new one, and a new Otari key revokes the one it replaces (OpenRouter keys can't revoke
-themselves; the visitor deletes old ones at openrouter.ai/settings/keys).
-
-Disconnect stops using the key on this page and keeps it saved. Remove (in the saved list)
-forgets it, and revokes it where the provider allows.
-
-| Provider | Spending limit | Expiry | Saved key checked with | Old key revoked |
-|---|---|---|---|---|
-| Otari | Suggested (`limit`, USD), visitor can change | Suggested (`expiration`), visitor can change | `GET /api/v1/models` (401 when expired or revoked) | Yes (`/oauth/apps/revoke`) |
-| OpenRouter | Suggested (`limit`, USD), visitor can change | Suggested (`expiration`), visitor can change | `GET /api/v1/key` (limit, remaining, expiry) | No: delete it on openrouter.ai |
-| Packetwraith Pay | Set in the wallet's own window | Set in the wallet | `GET /models` on its gateway | No |
-
-### Without the component
-
-```js
-import { startSignIn, finishSignIn, messageFor, otari } from "connect-llm-provider/headless";
-
-const provider = otari();
-button.onclick = async () => {               // must run from a click: it opens a tab
-  const signIn = startSignIn(provider, {
-    regionId: "eu", siteName: "My Site",
-    limit: limitInput.value,                 // USD, suggested on the consent screen
-    expiration: expirySelect.value,          // "1-hour" … "1-year" or "never"
-    // reuse: true (default) uses the key this browser already holds, if it still works
-  });
-  const r = await signIn.done;               // signIn.cancel(), signIn.reopen()
-  if (r.status === "connected") use(r.profile.router, r.profile.model); // r.reused: no new key
-  else show(messageFor(r.code, { name: provider.name, site: "otari.ai" }));
-};
-```
-
-`savedKeyFor(provider, { regionId })` tells you whether Connect would reuse a key, so your
-button can say "Use saved key". `keyOptionsFor(provider)` and `provider.keyOptions` say which
-limits a provider takes and what it suggests by default.
-
-### The sign-in window
-
-The sign-in opens in a small window. When the provider sends it back to your site,
-`finishSignIn()` in that window hands the code to the tab that opened it and closes the
-window. Run `finishSignIn()` on every page the provider may send the visitor back to (the
-page that started the sign-in, without its `#hash`), before anything else, and keep it
-working there even if the rest of the page fails to load.
-
-The window finds its way back without `window.opener`, which a provider's
-Cross-Origin-Opener-Policy can cut: over `BroadcastChannel`, `postMessage` when the opener is
-still there, and a `localStorage` storage event. The tab that opened the window also closes
-it. If the browser still refuses to close it, the result is
-`{ status: "relayed", closed: false }`: show "You're signed in. You can close this window."
-
-### Errors
-
-| Code | When |
+| Sign in with OAuth | Paste a key |
 |---|---|
-| `denied` | The visitor refused on the provider's site. |
-| `cancelled` | They closed the provider's tab or pressed Cancel. |
-| `popup_blocked` | The browser blocked the sign-in window. |
-| `state_mismatch` | The reply was not for the sign-in this tab started (ignored). |
-| `wrong_issuer` | The reply did not come from the provider (RFC 9207, ignored). |
-| `expired` | The sign-in took longer than the provider allows. |
-| `exchange_failed` | The provider did not hand over the key; `reason` has its words. |
-| `storage_blocked`, `save_failed` | The browser would not keep the key. |
-| `saved_key_invalid` | The key saved for this provider no longer works (expired, revoked or out of credit). It was removed; Connect again for a new one. |
-| `insecure`, `framed`, `no_popup` | The page can't run a sign-in (http page, inside a frame, no `window.open`). |
+| **Otari** by Mozilla.ai (US and EU), **OpenRouter** (free models to start), **NanoGPT**, **Pollinations**, **Poe**, **Hugging Face**, **Packetwraith Pay** | **OpenAI**, **Anthropic**, **Google Gemini**, **xAI**, **DeepSeek**, **Fireworks AI**, **Cerebras** |
 
-### Tests
+Pick the ones you want, in the order you want:
 
 ```js
-import { specChecks, testConnection, createStore } from "connect-llm-provider/headless";
-
-for (const c of specChecks({ providers })) console.assert(c.result !== "fail", c.rule, c.detail);
-const s = createStore().active();
-const t = await testConnection(s.router, s.key); // { ok, status, ms, models, reason }
+import { otari, openrouter, nanogpt, openai, anthropic } from "connect-llm-provider";
+panel.providers = [otari(), openrouter(), nanogpt(), openai(), anthropic()];
 ```
 
-The package's own tests run with `bun test` (happy-dom), with no network.
+Your own provider takes a few lines with `pkceProvider()`, `popupProvider()` or
+`keyProvider()`.
 
-### Try the OpenRouter sign-in in your browser
+## Fits any site
 
-`test/browser/openrouter.html` runs the real OpenRouter sign-in against the package's own
-source, with no build step. From the repository folder:
+**Any framework.** It's a custom element, so it works in React, Vue, Svelte, Angular or plain
+HTML. The [examples](https://github.com/alexandre-k/connect-llm-provider/tree/master/examples)
+have a runnable app for each, and pages for Tailwind CSS, Bootstrap and Bulma.
 
-```sh
-python3 -m http.server 8000
+**Your colors.** Pick a `theme`, set a few CSS variables, or style any part:
+
+```css
+connect-llm-provider {
+  --llm-accent: #6b21a8;
+  --llm-radius: 20px;
+  --llm-font: var(--font-sans);
+}
+connect-llm-provider::part(connect-button) { text-transform: uppercase; }
 ```
 
-Then open **http://localhost:8000/test/browser/openrouter.html** and select Connect on
-OpenRouter. That same address is the callback: OpenRouter sends the sign-in window back to
-it with the code (OpenRouter takes `http://localhost` callbacks on any port, so another
-port works too if you change both). Use `localhost`, not `127.0.0.1` or a LAN address, so
-the page stays a secure context and the saved key stays with the same origin. The page
-suggests a $1 limit and a 1-day expiry for the test key; "Send a test message" calls
-`/chat/completions` with it, and "Check the saved key" asks OpenRouter whether it still
-works. The key stays in that browser's `localStorage` for `http://localhost:8000`; Remove
-forgets it, and you delete it at openrouter.ai/settings/keys.
+**Your words.** Every text can be replaced through the `strings` property, for a
+translation or your own tone.
 
-### Attributes
+**As much as you need.** `simple` shows the fewest words, for the least technical visitors,
+and `layout="horizontal"` puts the provider cards side by side.
+Without it, visitors also get spending limits, expiry, model choice, a connection test and
+their saved keys. Or skip the element and use the headless functions with your own UI.
 
-| Attribute | Meaning |
+## Safe by design
+
+- Keys stay in the visitor's browser and go only to the provider they belong to, in the
+  `Authorization` header. Never in a URL, a cookie or an event.
+- Sign-ins use PKCE (S256), a one-time `state`, and issuer checks (RFC 9207) where the
+  provider sends one. The one-time code leaves the address bar before any network call.
+- Removing a saved key also revokes it at the provider, where the provider allows it.
+- Built to the [Open Agentic Web MVP spec](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/worldwide_agentic_web_mvp_spec.md)
+  (Profile 0.3), and `specChecks()` checks your page against its key rules in your tests.
+
+Every line of code that follows a spec carries a `Spec:` comment, so you can find it with a
+search. [references.md](https://github.com/alexandre-k/connect-llm-provider/blob/master/docs/references.md)
+lists each spec and what's supported.
+
+## Documentation
+
+| | |
 |---|---|
-| `site-name` | Your site's name, used in the label of the key the provider makes. |
-| `reload` | Reload the page after a setup is applied (unless a `llm-apply` listener calls `preventDefault()`). |
-| `theme` | `light`, `dark` or `auto`. By default it follows the page's `color-scheme`. |
-| `hide-header`, `hide-saved`, `hide-footer` | Leave out the title and status, the saved list, or the privacy line. |
-| `no-auto-finish` | Don't finish a pending sign-in in `connectedCallback` (you call `finishSignIn` yourself). |
+| [Guide](https://github.com/alexandre-k/connect-llm-provider/blob/master/docs/guide.md) | How it works: saved keys, encryption, busy models, the sign-in window, frameworks, theming, every provider. |
+| [API reference](https://github.com/alexandre-k/connect-llm-provider/blob/master/docs/api.md) | Every attribute, property, event, slot, CSS part and function. |
+| [References](https://github.com/alexandre-k/connect-llm-provider/blob/master/docs/references.md) | The RFCs, specs and provider docs it follows, and what each provider supports. |
+| [Examples](https://github.com/alexandre-k/connect-llm-provider/tree/master/examples) | Minimal, React, Vue, Svelte, Tailwind CSS, Bootstrap and Bulma. |
+| [Publishing](https://github.com/alexandre-k/connect-llm-provider/blob/master/docs/publishing.md) | How releases reach npm, for maintainers. |
 
-### Slots
-
-`before-account` and `after-account` put your own cards above and below the sign-in card,
-for example other ways to connect that your site shows as disabled.
-
-### Properties
-
-`providers`, `store` (from `createStore()`), `strings` (override any text, e.g. for
-translations; see `src/strings.js`; a provider's own words are `"<id>.by"`, `"<id>.fact"`
-and `"region.<id>"`).
-
-### Events
-
-`llm-apply` (cancelable, `{setup}`), `llm-signin` (`{status, providerId, code, reused}`),
-`llm-disconnect` (`{id}`; the setup stays saved), `llm-remove` (`{id, wasActive}`; `id` is
-`"*"` when all were forgotten).
-
-### Theming
-
-Set any of these on the element: `--llm-bg`, `--llm-surface`, `--llm-surface-2`,
-`--llm-hover`, `--llm-ink`, `--llm-muted`, `--llm-line`, `--llm-line-strong`,
-`--llm-accent`, `--llm-accent-hover`, `--llm-on-accent`, `--llm-ok`, `--llm-warn`,
-`--llm-bad`, `--llm-radius`, `--llm-font`, `--llm-font-display`, `--llm-font-mono`.
-
-## Providers
-
-```js
-import { otari, openrouter, packetwraithPay, pkceProvider, popupProvider } from "connect-llm-provider";
-
-// limit / expiration: what the panel suggests for a new key until the visitor picks
-otari({ model: "alibaba/qwen3.8-flash", limit: "5", expiration: "30-days" }); // null: suggest none
-openrouter({ model: "google/gemma-4-31b-it:free", limit: "2", expiration: "30-days" }); // default: none
-packetwraithPay({ app: "your-app-id" }); // your site must be registered with the wallet
-
-// Your own OAuth (PKCE) provider:
-pkceProvider({
-  id: "acme", name: "Acme AI", by: "by Acme", fact: "Free tier included",
-  router: "https://api.acme.ai/v1", model: "acme-small", keyPrefix: "acme_",
-  // Optional: the panel then asks for these, and authorize() gets them when picked.
-  keyOptions: { limit: { default: "5" }, expiration: { default: "30-days" } },
-  authorize: ({ challenge, state, redirectUri, clientId, limit, expiration }) => {
-    const u = new URL("https://acme.ai/oauth/authorize");
-    u.search = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, state,
-      code_challenge: challenge, code_challenge_method: "S256", response_type: "code" });
-    if (limit) u.searchParams.set("spend_limit", limit);
-    if (expiration) u.searchParams.set("expires_in", expiration);
-    return u.toString();
-  },
-  // Optional: how to tell a saved key still works, and how to revoke one.
-  checkKey: async ({ key, fetch }) => ({ valid: (await fetch("https://api.acme.ai/v1/me", { headers: { Authorization: `Bearer ${key}` } })).ok }),
-  exchange: async ({ code, verifier, redirectUri, clientId, fetch }) => {
-    const r = await fetch("https://acme.ai/oauth/token", { method: "POST",
-      body: new URLSearchParams({ grant_type: "authorization_code", code, code_verifier: verifier,
-        redirect_uri: redirectUri, client_id: clientId }) });
-    return (await r.json()).access_token;
-  },
-});
-```
-
-## More providers (optional)
-
-None of these is in `defaultProviders()` or the element's default list. Add the ones you
-want next to the defaults:
-
-```js
-import { otari, openrouter, nanogpt, poe, huggingface, pollinations } from "connect-llm-provider";
-
-panel.providers = [
-  otari(), openrouter(),
-  nanogpt(),                                   // no registration
-  pollinations({ clientId: "pk_…" }),          // App Key optional; limit is in pollen
-  poe({ clientId: "…" }),                      // register at poe.com/api/clients
-  huggingface({ clientId: "…" }),              // register a public OAuth app on huggingface.co
-];
-// moreProviders() is [nanogpt(), pollinations()]: the two that need no registration.
-```
-
-Pass the same list to `finishSignIn({ providers })`. Each one works like OpenRouter: the
-visitor approves a key on the provider's site (OAuth 2.0 + PKCE, S256), the sign-in window
-comes back with a one-time code, and this tab swaps it for the key. A saved key is reused,
-checked with the provider first. For Poe and Hugging Face, register the exact redirect URI:
-the page that runs the sign-in, without its query or `#hash` (for example
-`https://example.org/settings`). Each `model` default is only a starting point: pass
-`model` with one you have checked on that provider.
-
-| Provider | Needs from your site | Spending limit | Expiry | Saved key checked with | Old key revoked |
-|---|---|---|---|---|---|
-| NanoGPT | Nothing | Daily, weekly or monthly USD cap, set by the visitor on NanoGPT | None unless the visitor sets one | `GET /models` on its API (a refused key shows in the connection test) | Yes (`/oauth/revoke`) |
-| Poe | A client ID (poe.com/api/clients) | Poe points; not set by the site | Picked by the visitor; kept with the key | Its expiry, then `GET /models` on its API | No: delete it at poe.com/api/keys |
-| Hugging Face | A public OAuth app's client ID, or a Client ID Metadata Document URL | Billed to the visitor's account; not set by the site | Set by Hugging Face; kept with the key | `GET /oauth/userinfo` | No: the visitor removes the app in their settings |
-| Pollinations | Optional App Key (`pk_…`) as client ID | Suggested (`budget`, in pollen, up to 10), visitor can change | Suggested (1 day to 1 year), visitor can change; kept with the key | `GET /api/oauth/userinfo` | No: revoke it in the Pollinations dashboard |
-
-Sources (December 2026): [NanoGPT OAuth PKCE](https://docs.nano-gpt.com/api-reference/miscellaneous/oauth-pkce),
-[Sign in with Poe](https://creator.poe.com/docs/external-applications/sign-in-with-poe),
-[Hugging Face OAuth](https://huggingface.co/docs/hub/oauth),
-[Pollinations BYOP](https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_POLLEN.md).
-
-### Checked and not added
-
-These were checked in December 2026 for a sign-in where a visitor approves a key for a
-browser-only site, as above. None offers one yet.
-
-| Provider | What it offers | Where we looked |
-|---|---|---|
-| OpenAI | Sign in with ChatGPT is identity only, for selected partners; using a ChatGPT plan for model calls is limited to open-source and locally hosted apps, through a loopback callback. API keys otherwise. | [developers.openai.com/siwc](https://developers.openai.com/siwc/quickstart), [plan usage](https://developers.openai.com/siwc/token-sharing-open-source) |
-| Anthropic | Sign in with Claude (beta) is identity; billing a customer's Claude organization needs a back end with client authentication, a pushed authorization request and an organization admin's approval. | [Sign in with Claude flow](https://platform.claude.com/docs/en/manage-claude/oauth-apps/sign-in-with-claude-flow), [endpoints and parameters](https://platform.claude.com/docs/en/manage-claude/oauth-apps/endpoints-and-parameters) |
-| Google Gemini | OAuth needs your own Google Cloud project, consent screen and scope verification; no spending limit for the visitor. | [Gemini API OAuth quickstart](https://ai.google.dev/gemini-api/docs/oauth) |
-| Mistral | API keys only. | [Mistral API keys](https://docs.mistral.ai/admin/security-access/api-keys) |
-| Groq | API keys only. | [Groq quickstart](https://console.groq.com/docs/quickstart) |
-| DeepSeek | API keys only. | [DeepSeek API docs](https://api-docs.deepseek.com/) |
-| xAI | API keys and management keys only. | [xAI management API auth](https://docs.grok.com/developers/rest-api-reference/management/auth.md) |
-| Vercel AI Gateway | API keys and OIDC tokens of your own Vercel deployments. | [AI Gateway authentication](https://vercel.com/docs/ai-gateway/authentication-and-byok/authentication) |
-| Chutes | Sign in with Chutes needs a client secret on your server for the token exchange. | [Sign in with Chutes](https://chutes.ai/docs/sign-in-with-chutes/overview) |
-| Kilo Gateway | Works from the browser, but gives 10-minute tokens that must be refreshed, which this package's saved keys don't do yet. | [Kilo OAuth for third-party apps](https://kilo.ai/docs/gateway/oauth) |
-
-## Security and the Open Agentic Web spec
-
-Written against the Open Agentic Web MVP Profile 0.3 (section 4, pluggable inference and
-BYOK; section 5, security), and checked by `specChecks()`:
-
-- The visitor picks the provider, the model and the credential, and can delete stored
-  setups one by one or all at once.
-- A key is sent only to the router it belongs to, in the `Authorization` header. It is never
-  put in a URL, cookie, event, log or manifest. Only a one-time code travels in the address,
-  and it is removed from the address bar before the token request.
-- Only the tab that started a sign-in can finish it (state and PKCE verifier in that tab's
-  `sessionStorage`). The reply's `state` and, for Otari, its issuer (RFC 9207) are checked.
-  The sign-in window hands its reply back over same-origin channels only (`BroadcastChannel`,
-  `postMessage`, a `localStorage` storage event). The code in it is single-use and useless
-  without the opening tab's verifier, which never leaves `sessionStorage`.
-- Popup sign-ins accept a message only from the provider's exact origin and window.
-- Sign-ins run only in a secure context and not inside a frame, as Otari requires.
-- With no setup, `active()` is `null` so your page can show a clear message.
-- Keys live in `localStorage` for your origin, so any script on your page can read them.
-  Load no third-party scripts and send a strict Content Security Policy.
-
-## Publishing a release
-
-`.github/workflows/publish.yml` publishes each release to npm with
-[npm trusted publishing](https://docs.npmjs.com/trusted-publishers). GitHub Actions proves
-to npm which repository and workflow is publishing (OIDC), so no npm token is stored in the
-repository and no one-time code is asked for. npm adds a provenance statement on its own.
-The publish job waits for a required reviewer's approval in GitHub before it runs.
-
-One-time setup:
-
-1. In the GitHub repository, open **Settings > Environments**, open **npm** (or create it
-   with that name), tick **Required reviewers**, add yourself and save. Without a reviewer
-   there, a release publishes as soon as its tests pass.
-2. On npmjs.com, open the package's **Settings**, find **Trusted Publisher** and pick
-   **GitHub Actions**. Fill in: organization or user `alexandre-k`, repository
-   `connect-llm-provider`, workflow filename `publish.yml`, environment `npm`. Under the
-   allowed actions, tick **npm publish**. npm marks it "not recommended" because it lets the
-   workflow publish without a 2FA code; the required reviewer in step 1 is the check
-   instead. Save.
-3. Optional, recommended by npm: under **Publishing access**, choose **Require two-factor
-   authentication and disallow tokens**. Trusted publishing keeps working, since it uses no
-   token.
-
-Then, for each release:
-
-1. Raise `version` in `package.json`, merge, and publish a GitHub release tagged `v` + that
-   version (for example `v0.2.0`). The workflow runs the tests and checks that the tag
-   matches and that the version isn't on npm yet.
-2. In the run on the **Actions** tab, select **Review deployments**, tick **npm** and
-   select **Approve and deploy**. The version is then published.
-
-From the Actions tab you can also run the workflow by hand; "dry run" (on by default) only
-runs the checks and shows what would be published. npm asks that a new trusted publisher be
-used within 2 days, or set it up again.
+Try every provider locally: run `python3 -m http.server 8000` in the repository and open
+http://localhost:8000/demo/.
 
 ## License
 

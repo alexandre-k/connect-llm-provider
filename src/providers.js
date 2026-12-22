@@ -45,9 +45,12 @@
 
 /**
  * @typedef {object} KeyOptions
- * @property {{default?: string}} [limit]   The sign-in takes a spending limit in USD.
+ * @property {{default?: string, unit?: string, max?: number}} [limit]   The sign-in takes a spending limit (USD unless `unit` says).
+ * @property {{default?: string, choices?: string[]}} [limitReset]  The sign-in takes how often that limit starts over ("daily", "weekly", "monthly").
  * @property {{default?: string, choices?: string[]}} [expiration]  The sign-in takes an expiry.
  */
+
+import { LIMIT_RESETS } from "./store.js";
 
 /** The expiries the Otari and OpenRouter consent screens take. */
 export const EXPIRATIONS = ["1-hour", "1-day", "7-days", "30-days", "90-days", "180-days", "1-year", "never"];
@@ -57,7 +60,7 @@ export const EXPIRATIONS = ["1-hour", "1-day", "7-days", "30-days", "90-days", "
  * @param {object} cfg
  * @param {string} cfg.id
  * @param {string} cfg.name
- * @param {(ctx: {challenge:string, state:string, redirectUri:string, clientId:string, region?:Region, keyLabel:string, limit?:string, expiration?:string}) => string} cfg.authorize
+ * @param {(ctx: {challenge:string, state:string, redirectUri:string, clientId:string, region?:Region, keyLabel:string, limit?:string, limitReset?:string, expiration?:string}) => string} cfg.authorize
  *   Returns the provider URL to send the visitor to. `limit` and `expiration` are set only
  *   when the provider declares them in `keyOptions` and the site or visitor picked them.
  * @param {(ctx: {code:string, verifier:string, redirectUri:string, clientId:string, region?:Region, fetch: typeof fetch}) => Promise<string|{key: string, expiresAt?: string, limit?: string}>} cfg.exchange
@@ -69,6 +72,7 @@ export const EXPIRATIONS = ["1-hour", "1-day", "7-days", "30-days", "90-days", "
  *   Returns a reason when the reply must be refused (wrong issuer...), else null.
  * @returns {Provider & {authorize: Function, exchange: Function, checkReply: Function, lifetimeMs: number}}
  */
+// Spec: RFC 6749 §4.1 (authorization code grant) with RFC 7636 (PKCE), for public clients (RFC 9700 §2.1.1)
 export function pkceProvider(cfg) {
   return {
     kind: "redirect",
@@ -88,6 +92,7 @@ export function pkceProvider(cfg) {
  * @param {(data: any) => string|null} cfg.accept  Returns the key from a valid message, else null.
  * @returns {Provider & {origin: string, url: Function, accept: Function, features: string, lifetimeMs: number}}
  */
+// Spec: HTML messaging (the provider's window posts the key to this origin)
 export function popupProvider(cfg) {
   return {
     kind: "popup",
@@ -129,6 +134,7 @@ export async function post(fetchFn, url, init, who) {
  *   limit/expiration: the defaults suggested when the site or visitor picks none ("5" and
  *   "30-days" unless set; null suggests none).
  */
+// Spec: Otari provider guide (regions, issuers, limit and expiration); Open Agentic Web MVP 0.3 §4
 export function otari(opts = {}) {
   const regions = [
     {
@@ -179,6 +185,7 @@ export function otari(opts = {}) {
       if (expiration) url.searchParams.set("expiration", expiration);
       return url.toString();
     },
+    // Spec: RFC 7009 §2.1 (token and token_type_hint, form encoded)
     // RFC 7009: unknown and already revoked keys also answer 200.
     async revokeKey({ key, fetch }) {
       const region = String(key).startsWith("otk_v1_eu_") ? regions[1] : regions[0];
@@ -192,10 +199,12 @@ export function otari(opts = {}) {
       });
       return r.ok;
     },
+    // Spec: RFC 9207 §2.4 (iss must be the issuer of the region asked)
     checkReply(params, region) {
       const iss = params.get("iss") || "";
       return iss === (region || regions[0]).issuer ? null : "the reply did not come from Otari's sign-in for your region";
     },
+    // Spec: RFC 6749 §4.1.3 and RFC 7636 §4.5 (grant_type, code, redirect_uri, code_verifier)
     async exchange({ code, verifier, redirectUri, clientId, region, fetch }) {
       const reply = await post(fetch, (region || regions[0]).tokenUrl, {
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -218,15 +227,20 @@ export function otari(opts = {}) {
  * @param {{model?: string, limit?: string|null, expiration?: string|null}} [opts]
  *   limit/expiration: defaults to suggest when the site or visitor picks none.
  */
+// Spec: OpenRouter OAuth PKCE (callback_url, code_challenge, key_label; limit and expiration not in its docs)
 export function openrouter(opts = {}) {
   return pkceProvider({
     id: "openrouter",
     name: "OpenRouter",
     by: "Hundreds of models",
     site: "openrouter.ai",
-    fact: "Starts on a free model with a daily limit",
+    fact: "Starts on free models with a daily limit",
     router: "https://openrouter.ai/api/v1",
-    model: opts.model || "google/gemma-4-31b-it:free",
+    // openrouter/free picks one of the free models that is up, at random, so one busy free
+    // model doesn't stop the visitor (openrouter.ai/docs/guides/routing/routers/free-router).
+    model: opts.model || "openrouter/free",
+    // Defaults of earlier versions: a key saved with one moves to the current default.
+    retiredModels: ["google/gemma-4-31b-it:free"],
     keyPrefix: "sk-or-",
     manageUrl: "https://openrouter.ai/settings/keys",
     lifetimeMs: 10 * 60 * 1000,
@@ -245,12 +259,14 @@ export function openrouter(opts = {}) {
       if (expiration) url.searchParams.set("expiration", expiration);
       return url.toString();
     },
-    // OpenRouter's key endpoint reports the key's credit limit (null when it has none).
+    // OpenRouter's key endpoint reports the key's credit limit (null when it has none)
+    // and how often it resets.
     async describeKey({ key, fetch }) {
       const c = await openrouterKeyInfo(key, fetch);
-      return c.limit ? { limit: c.limit } : null;
+      return c.limit ? { limit: c.limit, ...(c.limitReset ? { limitReset: c.limitReset } : {}) } : null;
     },
     checkKey: ({ key, fetch }) => openrouterKeyInfo(key, fetch),
+    // Spec: OpenRouter OAuth PKCE (POST /api/v1/auth/keys with code and code_verifier)
     async exchange({ code, verifier, fetch }) {
       const reply = await post(fetch, "https://openrouter.ai/api/v1/auth/keys", {
         headers: { "Content-Type": "application/json" },
@@ -263,6 +279,7 @@ export function openrouter(opts = {}) {
   });
 }
 
+// Spec: OpenRouter key API (GET /api/v1/key)
 // GET /api/v1/key: limit, limit_remaining and expires_at of the calling key.
 async function openrouterKeyInfo(key, fetchFn) {
   let r;
@@ -276,6 +293,7 @@ async function openrouterKeyInfo(key, fetchFn) {
   const d = (await readJson(r))?.data || {};
   const out = { valid: true };
   if (typeof d.limit === "number") out.limit = `$${d.limit.toFixed(2)}`;
+  if (LIMIT_RESETS.includes(d.limit_reset)) out.limitReset = d.limit_reset;
   if (typeof d.limit_remaining === "number") {
     out.remaining = `$${d.limit_remaining.toFixed(2)}`;
     if (d.limit_remaining <= 0) out.valid = false;
@@ -295,6 +313,7 @@ async function openrouterKeyInfo(key, fetchFn) {
  * site suggests no limit or expiry for it.
  * @param {{app: string, wallet?: string, router?: string, model?: string, services?: string[]}} opts
  */
+// Spec: HTML messaging (billing:connected posted from the wallet's exact origin)
 export function packetwraithPay(opts) {
   if (!opts?.app) throw new Error("packetwraithPay needs the app id the wallet registered for this site");
   const wallet = (opts.wallet || "https://pay.packetwraith.site").replace(/\/+$/, "");
@@ -334,5 +353,6 @@ export function defaultProviders() {
 /** The provider a pasted key belongs to, from its prefix. */
 export function providerForKey(providers, key) {
   const k = String(key || "").trim();
-  return providers.find((p) => p.keyPrefix && k.startsWith(p.keyPrefix)) || null;
+  // The longest matching prefix wins: "sk-or-" is OpenRouter's even though "sk-" is OpenAI's.
+  return providers.filter((p) => p.keyPrefix && k.startsWith(p.keyPrefix)).sort((a, b) => b.keyPrefix.length - a.keyPrefix.length)[0] || null;
 }
