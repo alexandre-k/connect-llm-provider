@@ -36,6 +36,8 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   globalThis.isSecureContext = true;
+  // A browser always has window.open; happy-dom's globals don't bring it here.
+  globalThis.open = () => ({ location: { href: "" }, close() {} });
   globalThis.fetch = async () => new Response(JSON.stringify({ data: [{ id: "alibaba/qwen3.8-flash" }, { id: "meta/llama-4" }] }), { status: 200 });
 });
 
