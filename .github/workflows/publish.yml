@@ -1,18 +1,19 @@
 name: publish
-# Publishes the package to npm with npm trusted publishing (OIDC): no npm token is stored
-# in this repository and no one-time code is needed. npm adds a provenance statement on its
-# own. One-time setup on npmjs.com: see "Publishing a release" in the README.
+# Stages a new version on npm with npm trusted publishing (OIDC) and staged publishing: no
+# npm token is stored in this repository, and the version goes public only once a
+# maintainer approves it on npmjs.com (Staged Packages) with their two-factor code.
+# One-time setup on npmjs.com: see "Publishing a release" in the README.
 #
 # Runs when a GitHub release is published (its tag must be v + the package.json version,
 # e.g. v0.2.0), or by hand from the Actions tab, where "dry run" (on by default) only
-# shows what would be published.
+# shows what would be staged.
 on:
   release:
     types: [published]
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Only show what would be published"
+        description: "Only show what would be staged"
         type: boolean
         default: true
 permissions:
@@ -33,7 +34,7 @@ jobs:
         with:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
-      # Trusted publishing needs npm 11.5.1 or later.
+      # Staged publishing needs npm 11.15.0 or later (trusted publishing, 11.5.1).
       - run: npm install -g npm@latest && npm --version
       - uses: oven-sh/setup-bun@v2
       - run: bun install
@@ -53,10 +54,14 @@ jobs:
             echo "::error::$name@$version is already on npm. Raise the version in package.json first."
             exit 1
           fi
-          echo "Publishing $name@$version"
-      - name: Publish (dry run)
+          echo "Staging $name@$version"
+      - name: Stage (dry run)
         if: github.event_name == 'workflow_dispatch' && inputs.dry_run
-        run: npm publish --dry-run
-      - name: Publish
+        run: npm stage publish --dry-run
+      # The trusted publisher on npmjs.com allows "npm stage" only, so this cannot make a
+      # version public by itself. Approve it on npmjs.com, or with `npm stage approve <id>`.
+      - name: Stage for approval
         if: github.event_name == 'release' || !inputs.dry_run
-        run: npm publish
+        run: |
+          npm stage publish
+          echo "::notice::Staged. Approve it on npmjs.com under the package's Staged Packages tab, with your 2FA code."
