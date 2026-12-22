@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://openrouter.ai https://api.otari.ai https://eu.api.otari.ai https://nano-gpt.com https://api.nano-gpt.com https://enter.pollinations.ai https://gen.pollinations.ai https://api.poe.com https://huggingface.co https://router.huggingface.co https://llm.packetwraith.site; img-src 'self' data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://openrouter.ai https://api.otari.ai https://eu.api.otari.ai https://nano-gpt.com https://api.nano-gpt.com https://enter.pollinations.ai https://gen.pollinations.ai https://api.poe.com https://huggingface.co https://router.huggingface.co https://llm.packetwraith.site https://api.openai.com https://api.anthropic.com https://generativelanguage.googleapis.com https://api.x.ai https://api.deepseek.com https://api.mistral.ai https://api.groq.com https://api.together.xyz https://api.fireworks.ai https://api.cerebras.ai; img-src 'self' data:">
 <title>connect-llm-provider demo: sign in with your own AI</title>
 <meta name="claude:search" content="A minimal demo of the connect-llm-provider web component: a visitor signs in with any of its providers (Otari, OpenRouter, NanoGPT, Pollinations, and Poe, Hugging Face or Packetwraith Pay with a client ID) over OAuth, comes back with a real key saved in the browser, and sends a test message with it.">
 <style>
@@ -16,6 +16,9 @@
   h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.1; margin: 0; }
   .lede { font-size: 18px; color: var(--mute); margin: 0; }
   connect-llm-provider { width: min(440px, 100%); }
+  .themes { display: flex; gap: 6px; justify-content: center; }
+  .themes button { font: 600 13px/1 system-ui, sans-serif; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
+  .themes button[aria-pressed="true"] { background: var(--accent); color: light-dark(#fff, #111); border-color: var(--accent); }
   .mode { font-size: 14px; color: var(--mute); text-align: center; max-width: 520px; margin: 0; }
   .card { width: min(560px, 100%); border: 1px solid var(--line); border-radius: 16px; background: var(--surface); padding: 18px; display: grid; gap: 10px; }
   .card h2 { font-size: 16px; margin: 0; }
@@ -42,10 +45,16 @@
   <header class="hero">
     <span class="eyebrow">connect-llm-provider</span>
     <h1>Let visitors bring their own AI</h1>
-    <p class="lede">A drop-in web component. The visitor signs in with their AI account, approves a key and its spending limit on the provider's site, and comes back here. There is no key to copy, and the key stays in their browser.</p>
+    <p class="lede">A drop-in web component. The visitor signs in with their AI account, approves a key and its spending limit on the provider's site, and comes back here. Providers with no sign-in for websites take a key the visitor pastes. Either way the key stays in their browser.</p>
   </header>
 
-  <connect-llm-provider site-name="connect-llm-provider demo" hide-footer no-auto-finish></connect-llm-provider>
+  <div class="themes" role="group" aria-label="Panel theme">
+    <button type="button" data-theme="" aria-pressed="true">Page</button>
+    <button type="button" data-theme="light" aria-pressed="false">Light</button>
+    <button type="button" data-theme="dark" aria-pressed="false">Dark</button>
+  </div>
+
+  <connect-llm-provider site-name="connect-llm-provider demo" no-auto-finish></connect-llm-provider>
 
   <p class="mode" id="mode"></p>
 
@@ -94,13 +103,15 @@
       <li>Connect opens the provider's sign-in in a small window, with a PKCE challenge.</li>
       <li>You approve the key there. The window comes back to this page with a one-time code and closes.</li>
       <li>This page swaps the code for the key and saves it in localStorage, for this site only.</li>
-      <li>Your page reads it with <code>createStore().active()</code> and calls the model.</li>
+      <li>Your page reads it with <code>createStore().active()</code> and calls the model with <code>headersFor(setup, providers)</code>.</li>
+      <li>A provider with no sign-in (OpenAI, Anthropic…) takes a pasted key instead. The panel checks it with the provider before it saves it.</li>
     </ol>
     <pre><code>&lt;connect-llm-provider site-name="My Site"&gt;&lt;/connect-llm-provider&gt;
 &lt;script type="module"&gt;
   import { defineConnectLlmProvider, finishSignIn, otari, openrouter } from "connect-llm-provider";
   import { nanogpt, pollinations, poe } from "connect-llm-provider/more-providers";
-  const providers = [otari(), openrouter(), nanogpt(), pollinations(), poe({ clientId: "…" })];
+  import { openai, anthropic } from "connect-llm-provider/key-providers";
+  const providers = [otari(), openrouter(), nanogpt(), pollinations(), poe({ clientId: "…" }), openai(), anthropic()];
   const result = await finishSignIn({ providers }); // first, on every load
   defineConnectLlmProvider();
   const panel = document.querySelector("connect-llm-provider");

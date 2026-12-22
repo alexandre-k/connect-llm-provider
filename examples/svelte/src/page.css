@@ -1,0 +1,9 @@
+:root { color-scheme: light dark; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+body { margin: 0; }
+main { min-height: 100vh; display: grid; justify-items: center; align-content: center; gap: 24px; padding: 40px 16px; }
+h1 { margin: 0; font-size: 28px; text-align: center; }
+.try { width: min(440px, 100%); display: grid; gap: 8px; }
+.try textarea { font: inherit; min-height: 60px; padding: 8px; border-radius: 8px; border: 1px solid #8888; background: transparent; color: inherit; }
+.try button { justify-self: start; font: inherit; font-weight: 600; padding: 8px 16px; border-radius: 8px; border: 0; background: #004659; color: #fff; cursor: pointer; }
+.try button:disabled { opacity: .5; cursor: not-allowed; }
+.try p { margin: 0; white-space: pre-wrap; }

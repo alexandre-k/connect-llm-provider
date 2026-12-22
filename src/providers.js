@@ -339,5 +339,6 @@ export function defaultProviders() {
 /** The provider a pasted key belongs to, from its prefix. */
 export function providerForKey(providers, key) {
   const k = String(key || "").trim();
-  return providers.find((p) => p.keyPrefix && k.startsWith(p.keyPrefix)) || null;
+  // The longest matching prefix wins: "sk-or-" is OpenRouter's even though "sk-" is OpenAI's.
+  return providers.filter((p) => p.keyPrefix && k.startsWith(p.keyPrefix)).sort((a, b) => b.keyPrefix.length - a.keyPrefix.length)[0] || null;
 }

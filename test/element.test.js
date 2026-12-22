@@ -9,7 +9,7 @@ for (const k of ["window", "document", "HTMLElement", "customElements", "CustomE
 globalThis.isSecureContext = true;
 globalThis.self = globalThis.top = globalThis;
 
-const { defineConnectLlmProvider, otari, openrouter, packetwraithPay, pollinations, nanogpt, pkceProvider, createStore } = await import("../src/index.js");
+const { defineConnectLlmProvider, otari, openrouter, packetwraithPay, pollinations, nanogpt, pkceProvider, createStore, openai, groq } = await import("../src/index.js");
 defineConnectLlmProvider();
 
 function mount(attrs = {}) {
@@ -53,11 +53,10 @@ describe("<connect-llm-provider>", () => {
     expect(tiles[1].querySelector(".mark").textContent).toBe("OR");
     expect(byId(el, "go-otari").textContent).toBe("Connect");
     expect(byId(el, "go-otari").getAttribute("aria-label")).toBe("Connect to Otari");
-    expect(tiles[2].querySelector(".note").textContent).toContain("Opens in a small window.");
+    expect(tiles[2].querySelector(".fact").textContent).toContain("Opens in a small window.");
     expect($$(el, ".regions button").map((b) => b.textContent)).toEqual(["US account", "EU account"]);
     byId(el, "r-otari-eu").click();
     expect(byId(el, "r-otari-eu").getAttribute("aria-pressed")).toBe("true");
-    expect($(el, ".flow > .note").textContent).toContain("then come back here");
     const src = await Bun.file(new URL("../src/element.js", import.meta.url)).text();
     expect(src.includes(".innerHTML")).toBe(false);
   });
@@ -140,7 +139,7 @@ describe("<connect-llm-provider>", () => {
     expect(createStore().active()).toBe(null);
     expect($(el, ".tile.on")).toBe(null);
     expect(byId(el, "go-otari").textContent).toBe("Use saved key");
-    expect($(el, ".saved-here").textContent).toContain("A Otari key (…3456) is saved in this browser");
+    expect($(el, '[data-provider="otari"] .note').textContent).toContain("A Otari key (…3456) is saved in this browser");
   });
 
   test("Connect with a saved key reuses it: no window, no new key", async () => {
@@ -227,7 +226,7 @@ describe("<connect-llm-provider>", () => {
     expect($(el, "h2")).toBe(null);
     expect($(el, ".saved")).toBe(null);
     expect($(el, ".foot")).toBe(null);
-    expect($(el, ".card")).toBeTruthy();
+    expect($(el, ".tiles")).toBeTruthy();
   });
 
   test("optional providers show only when the site adds them; Pollinations' limit is in pollen", () => {
@@ -264,5 +263,41 @@ describe("<connect-llm-provider>", () => {
     expect($(el, '[data-provider="otari"] .by').textContent).toBe("par Mozilla.ai");
     expect(byId(el, "r-otari-eu").textContent).toBe("Compte UE");
     expect(byId(el, "go-otari").textContent).toBe("Connecter");
+  });
+
+  test("a paste-a-key provider: field, check, save, connected; a relay-only one is off with a reason", async () => {
+    const el = mount();
+    el.providers = [openai(), groq()];
+    expect($(el, ".sub").textContent).toContain("paste");
+    expect(byId(el, "go-groq").disabled).toBe(true);
+    expect($(el, '[data-provider="groq"] .why').textContent).toContain("doesn't accept requests from web pages");
+    expect(byId(el, "key-groq")).toBe(null);
+    const input = byId(el, "key-openai");
+    expect(input.type).toBe("password");
+    expect(byId(el, "go-openai").textContent).toBe("Check and save key");
+    globalThis.fetch = async (url) => new Response(JSON.stringify(String(url).endsWith("/models") && input.value === "sk-good" ? { data: [{ id: "gpt-5-mini" }] } : {}), { status: input.value === "sk-good" ? 200 : 401 });
+    input.value = "sk-wrong";
+    input.dispatchEvent(new Event("input"));
+    byId(el, "go-openai").click();
+    await tick(20);
+    expect($(el, ".notice").textContent).toContain("OpenAI refused this key (error 401)");
+    expect(createStore().load().profiles).toEqual([]);
+    const again = byId(el, "key-openai");
+    again.value = "sk-good";
+    again.dispatchEvent(new Event("input"));
+    input.value = "sk-good";
+    byId(el, "go-openai").click();
+    await tick(20);
+    expect($(el, ".notice").textContent).toContain("Connected to OpenAI");
+    expect($(el, ".tile.on").dataset.provider).toBe("openai");
+    expect(createStore().active().key).toBe("sk-good");
+  });
+
+  test("parts, slots and theme hooks for styling from the page", () => {
+    const el = mount({ theme: "dark" });
+    for (const part of ["panel", "header", "status", "provider-tile", "connect-button", "limit-fields", "saved-list", "footer"]) {
+      expect($(el, `[part~="${part}"]`)).toBeTruthy();
+    }
+    expect($$(el, "slot").map((s) => s.name)).toEqual(["before-providers", "before-account", "after-account", "after-providers"]);
   });
 });

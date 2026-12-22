@@ -1,0 +1,87 @@
+# What connect-llm-provider is based on
+
+This page lists the specifications, RFCs and provider documents the package follows, and
+for each provider what it supports and what it doesn't. Provider documents were read in
+December 2026. Providers change their APIs, so check the linked page before you rely on a
+detail that isn't covered by the tests.
+
+## Standards and specifications
+
+| Source | What the package uses from it | What it doesn't use |
+|---|---|---|
+| [RFC 6749, OAuth 2.0](https://www.rfc-editor.org/rfc/rfc6749) | The authorization code grant (section 4.1): `response_type=code`, `client_id`, `redirect_uri`, `state`, and the code swapped at the token endpoint. Error replies (`error`, `error_description`) shown to the visitor. | Client secrets, refresh tokens, the implicit grant. Everything runs in the browser, so there is no secret to keep. |
+| [RFC 7636, PKCE](https://www.rfc-editor.org/rfc/rfc7636) | `code_challenge` with `S256` only, and a fresh `code_verifier` for every sign-in, kept in `sessionStorage` (`src/pkce.js`). | The `plain` method. |
+| [RFC 9700, OAuth 2.0 Security Best Current Practice](https://www.rfc-editor.org/rfc/rfc9700) | PKCE for public clients, a one-time `state` checked on return, exact redirect URIs, and the code removed from the address bar right after the swap. | |
+| [RFC 9207, issuer identification](https://www.rfc-editor.org/rfc/rfc9207) | Otari's reply is accepted only when its `iss` matches the region the visitor picked. | Other providers don't send `iss`. |
+| [RFC 7009, token revocation](https://www.rfc-editor.org/rfc/rfc7009) | When the visitor removes a saved key, it is revoked where the provider offers this (Otari, NanoGPT). | Providers without a revocation endpoint: the visitor deletes the key in their account. |
+| [OAuth Client ID Metadata Document (IETF draft)](https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/) | Hugging Face accepts a URL to such a document as `client_id`; the package passes it through unchanged. | Serving the document is up to the site. |
+| [Open Agentic Web MVP spec](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/worldwide_agentic_web_mvp_spec.md) (Profile 0.3) | Section 4, pluggable inference: a visitor's key stays in the browser, is never put in a URL and goes only to the chosen router. `specChecks()` (`src/spec.js`) tests these rules on a page. Otari's region rules come from its [provider guide](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/providers/otari.md). | Server-side runners. |
+| [OpenAI chat completions API](https://platform.openai.com/docs/api-reference/chat) | Every router is used as an OpenAI-compatible base URL: `GET /models` to test a key and list models, `POST /chat/completions` for the site's own calls. | Other endpoints (responses, embeddings, images). |
+| [Custom Elements](https://html.spec.whatwg.org/multipage/custom-elements.html) and [Shadow DOM](https://dom.spec.whatwg.org/#shadow-trees) | `<connect-llm-provider>` is a custom element with an open shadow root, so its markup and styles don't mix with the page's CSS framework. | Form-associated custom elements. |
+| [CSS Shadow Parts](https://www.w3.org/TR/css-shadow-parts-1/) | `part` names (`panel`, `provider-tile`, `connect-button`, …) for `::part()` styling from the page. | `exportparts`. |
+| [Constructable stylesheets](https://wicg.github.io/construct-stylesheets/) | One shared stylesheet through `adoptedStyleSheets`, so a strict Content Security Policy needs no `'unsafe-inline'`. | |
+| [CSS `light-dark()`](https://www.w3.org/TR/css-color-5/#light-dark) | Light and dark colors that follow `color-scheme`, set by the `theme` attribute. | |
+| [Secure contexts](https://w3c.github.io/webappsec-secure-contexts/) | OAuth sign-ins are offered only on https or localhost, because PKCE needs `crypto.subtle`. | |
+| [HTML messaging](https://html.spec.whatwg.org/multipage/web-messaging.html) (`postMessage`, `BroadcastChannel`) | The sign-in window hands its code back to the tab that opened it, checked against the page's own origin. Packetwraith Pay's wallet window posts the key the same way. | Cross-origin messages from any other origin. |
+| [Fetch standard, CORS](https://fetch.spec.whatwg.org/#http-cors-protocol) | Every request goes from the visitor's browser straight to the provider, with `credentials: "omit"`. A provider has to allow cross-origin requests for that to work. | Proxies. A site that runs its own relay passes it as `relay`, and that relay sees the key. |
+
+## Providers that sign in with OAuth
+
+These make a key just for the site. "Suggests" means the site can propose a value that the
+visitor can still change on the provider's screen.
+
+| Provider | Sign-in docs | Registration | Suggests a limit | Suggests an expiry | Reset period | Revokes a key | Key check |
+|---|---|---|---|---|---|---|---|
+| Otari (Mozilla.ai) | [Using Otari](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/providers/otari.md) | None: the client ID is the site's origin | Yes, USD | Yes | No | Yes (RFC 7009) | Model list |
+| OpenRouter | [OAuth PKCE](https://openrouter.ai/docs/guides/overview/auth/oauth) | None | Sent, but not listed in the docs (see below) | Sent, but not listed in the docs | Read only, from `GET /api/v1/key` | No: delete it at openrouter.ai | `GET /api/v1/key` (limit, remaining, expiry) |
+| NanoGPT | [OAuth PKCE](https://docs.nano-gpt.com/api-reference/miscellaneous/oauth-pkce) | None | No: the visitor sets a daily, weekly or monthly cap on NanoGPT's screen | No | Set by the visitor there | Yes | Model list |
+| Pollinations | [Bring Your Own Pollen](https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_POLLEN.md) | Optional App Key | Yes, in pollen, at most 10 | Yes, in days | No | No: in the visitor's dashboard | `userinfo` |
+| Poe | [Sign in with Poe](https://creator.poe.com/docs/external-applications/sign-in-with-poe) | Client ID and exact redirect URIs | No | No: the visitor picks it on Poe's screen; Poe says when it ends | No | No: at poe.com/api/keys | Model list |
+| Hugging Face | [OAuth](https://huggingface.co/docs/hub/oauth), scope `inference-api` | Public OAuth app, or a Client ID Metadata Document | No | No: set by Hugging Face | No | No: in the visitor's settings | `oauth/userinfo` |
+| Packetwraith Pay | No public spec; the wallet's integration contract is in `src/providers.js` | App ID registered with the wallet | No: the wallet's window sets it | No | No | No | Model list |
+
+OpenRouter's PKCE page lists `callback_url`, `code_challenge`, `code_challenge_method`,
+`key_label`, `workspace_id`, `required_workspace_id` and `state`. The package also sends
+`limit` and `expiration`, which OpenRouter's screen has shown, but which that page doesn't
+list. Check them on a real sign-in. Key tags and the limit reset period can only be set
+through OpenRouter's management API, which needs a server key, so the package only reads
+the reset period.
+
+## Providers that take a pasted key
+
+These have no sign-in for websites, so the visitor makes an API key on the provider's
+site and pastes it. The panel checks it with `GET /models` before it saves it
+(`connectWithKey()` in `src/connect.js`). The key is an account key with whatever limits the
+visitor set on it there; the site can't suggest any.
+
+The last column says whether the provider's API answers a web page (CORS). Where it
+doesn't, the key can't be used from the browser, so the tile shows as unavailable unless
+the site passes its own `relay`.
+
+| Provider | API docs | Base URL | From a web page |
+|---|---|---|---|
+| OpenAI | [API reference](https://platform.openai.com/docs/api-reference/chat) | `https://api.openai.com/v1` | Yes. Users reported short outages of the CORS headers in [October 2025](https://community.openai.com/t/chat-completions-api-endpoint-down-blocked-any-web-browser-request/1362527) and [January 2026](https://community.openai.com/t/has-the-cors-policy-changed-responses-api/1372791), both fixed the same day. |
+| Anthropic | [OpenAI SDK compatibility](https://platform.claude.com/docs/en/api/openai-sdk) | `https://api.anthropic.com/v1` | Yes, with the `anthropic-dangerous-direct-browser-access: true` header ([announcement, August 2024](https://simonwillison.net/2024/Aug/23/anthropic-dangerous-direct-browser-access/)). The package sends it. Not checked on the compatibility endpoint itself. |
+| Google Gemini | [OpenAI compatibility](https://ai.google.dev/gemini-api/docs/openai) | `https://generativelanguage.googleapis.com/v1beta/openai` | Not documented. A [forum thread](https://discuss.ai.google.dev/t/gemini-api-cors-error-with-openai-compatability/58619) reports CORS errors with the OpenAI SDK's extra headers, and success without them, as this package sends. |
+| xAI | [API docs](https://docs.grok.com/developers/rest-api-reference/management/auth.md) | `https://api.x.ai/v1` | Yes, per a [July 2025 report](https://blog.kowalczyk.info/til-calling-grok-openai-anthropic-google-openrouter-api-from-the-browser.html). Not documented by xAI. |
+| DeepSeek | [API docs](https://api-docs.deepseek.com/) | `https://api.deepseek.com/v1` | Not documented. |
+| Fireworks AI | [Quickstart](https://docs.fireworks.ai/getting-started/quickstart) | `https://api.fireworks.ai/inference/v1` | Not documented. |
+| Cerebras | [Inference docs](https://inference-docs.cerebras.ai/quickstart) | `https://api.cerebras.ai/v1` | Not documented. |
+| Mistral | [API keys](https://docs.mistral.ai/admin/security-access/api-keys) | `https://api.mistral.ai/v1` | No, per [this write-up](https://apistatuscheck.com/blog/mistral-api-cors-error). Needs a relay. |
+| Groq | [Quickstart](https://console.groq.com/docs/quickstart) | `https://api.groq.com/openai/v1` | No, per [this write-up](https://apistatuscheck.com/blog/groq-api-cors-error). Needs a relay. |
+| Together AI | [Docs](https://docs.together.ai/) | `https://api.together.xyz/v1` | No, per [this write-up](https://apistatuscheck.com/blog/together-ai-api-cors-error). Needs a relay. |
+
+"Not documented" means the provider says nothing either way, and nobody has checked it from
+this repository. If the provider refuses the page, the panel says it couldn't reach the
+provider and saves nothing.
+
+## Checked and not added as a sign-in
+
+The README's "Checked and not added" table lists the providers whose OAuth doesn't fit a
+browser-only component (OpenAI, Anthropic, Google, Mistral, Groq, DeepSeek, xAI, Vercel AI
+Gateway, Chutes, Kilo), with a link to each one's docs.
+
+## npm publishing
+
+The workflows follow npm's [trusted publishing](https://docs.npmjs.com/trusted-publishers)
+and [staged publishing](https://docs.npmjs.com/staged-publishing) docs.

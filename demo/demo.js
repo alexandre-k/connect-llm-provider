@@ -1,10 +1,13 @@
-// The demo page's script: every provider's real sign-in, exactly as a site runs it, then a
-// message sent with the key it saved. Otari, OpenRouter, NanoGPT and Pollinations need no
+// The demo page's script: every provider, exactly as a site runs it, then a message sent
+// with the key it saved. Otari, OpenRouter, NanoGPT and Pollinations sign in with no
 // registration. Poe, Hugging Face and Packetwraith Pay only sign in for a registered site,
-// so they show once their ID is saved in the form on this page.
+// so they show once their ID is saved in the form on this page. The ten paste-a-key
+// providers (OpenAI, Anthropic, Gemini…) take a key the visitor makes on their site; the
+// three that refuse web pages show as unavailable, since this demo has no relay.
 import {
   defineConnectLlmProvider, finishSignIn, createStore, keyHint,
   otari, openrouter, nanogpt, pollinations, poe, huggingface, packetwraithPay,
+  keyProviders, headersFor,
 } from "../src/index.js";
 
 const panel = document.querySelector("connect-llm-provider");
@@ -38,13 +41,16 @@ const providers = [
   ...(ids.poe ? [poe({ clientId: ids.poe })] : []),
   ...(ids.huggingface ? [huggingface({ clientId: ids.huggingface })] : []),
   ...(ids.packetwraith ? [packetwraithPay({ app: ids.packetwraith })] : []),
+  ...keyProviders(),
 ];
 const NOT_CONNECTED = "Connect first. This page then sends your message straight to the provider, with the key from this browser.";
 const store = createStore();
 
 function setMode(text) { modeEl.textContent = text; }
 
-setMode(`Pick a provider: Connect opens its site in a small window and saves a real key in this browser. ${providers.length} providers are on this page: ${providers.map((p) => p.name).join(", ")}.`);
+const signIns = providers.filter((p) => p.kind !== "key").map((p) => p.name);
+const pastes = providers.filter((p) => p.kind === "key").map((p) => p.name);
+setMode(`Sign in with ${signIns.join(", ")}: Connect opens its site in a small window and saves a real key in this browser. Or paste a key from ${pastes.join(", ")}.`);
 if (!isSecureContext) setMode("This page is not a secure context, so sign-in is off. Open it at http://localhost:8000/demo/ or http://127.0.0.1:8000/demo/, or over https.");
 // First, on every load: finish a sign-in coming back from the provider's site. In the sign-in
 // window itself this hands the code to the tab that opened it and closes the window.
@@ -79,7 +85,7 @@ sendBtn.onclick = async () => {
   try {
     const r = await fetch(`${setup.router}/chat/completions`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${setup.key}`, "Content-Type": "application/json" },
+      headers: headersFor(setup, providers), // Bearer key, JSON, and any header the provider needs (Anthropic's)
       body: JSON.stringify({ model: setup.model, messages: [{ role: "user", content: promptEl.value }], max_tokens: 200 }),
     });
     const body = await r.json().catch(() => null);
@@ -117,3 +123,12 @@ document.getElementById("ids-clear").onclick = () => {
   localStorage.removeItem(IDS_ITEM);
   location.reload();
 };
+
+// Light, dark, or whatever the page uses: the theme attribute.
+for (const b of document.querySelectorAll("[data-theme]")) {
+  b.onclick = () => {
+    for (const o of document.querySelectorAll("[data-theme]")) o.setAttribute("aria-pressed", String(o === b));
+    if (b.dataset.theme) panel.setAttribute("theme", b.dataset.theme);
+    else panel.removeAttribute("theme");
+  };
+}
