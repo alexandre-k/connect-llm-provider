@@ -513,7 +513,8 @@ export class ConnectLlmProviderElement extends HTMLElement {
       why ? h("p", { class: "why", text: why }) : null,
       on ? null : regions,
       expired && !busy ? h("p", { class: "note", text: this.t("savedExpired", { name: p.name }) }) : null,
-      !saved && !on && !busy && this._store.load().profiles.some((x) => x.locked && x.provider === p.id) ? h("p", { class: "note", text: this.t("savedLocked", { name: p.name }) }) : null,
+      // simple shows no encryption form, so it says nothing about a locked key either.
+      !saved && !on && !busy && !this._simple() && this._store.load().profiles.some((x) => x.locked && x.provider === p.id) ? h("p", { class: "note", text: this.t("savedLocked", { name: p.name }) }) : null,
       saved && !busy && !this._simple() ? h("p", { class: "note", text: this.t(isKey ? "savedPastedHere" : "savedKeyHere", { name: p.name, hint: keyHint(saved.key) }) }) : null,
       saved && !busy && !this._simple() ? h("button", { type: "button", class: "link", id: `${this._id}-new-${p.id}`, disabled: !av.ok || !!this._busy,
         "aria-label": this.t(isKey ? "otherKeyTo" : "newKeyTo", { name: p.name }), text: this.t(isKey ? "otherKey" : "newKey"),

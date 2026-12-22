@@ -468,6 +468,17 @@ describe("<connect-llm-provider>", () => {
     expect($(el, ".saved")).toBe(null); // no "Saved in this browser" list
   });
 
+  test("simple: no encryption at all; a locked key is ignored and Connect signs in again", async () => {
+    const store = createStore();
+    store.upsert({ provider: "otari", key: "otk_v1_abcdef123456", router: "https://api.otari.ai/api/v1", model: "alibaba/qwen3.8-flash", name: "Otari" }, { select: false });
+    await store.enableEncryption("correct horse", { iterations: 1000 });
+    store.lock();
+    const el = mount({ simple: "", encryption: "" });
+    expect(el.shadowRoot.textContent).not.toContain("locked");
+    expect(el.shadowRoot.textContent).not.toContain("Encrypt saved keys");
+    expect(byId(el, "go-otari").textContent).toBe("Connect");
+  });
+
   test("simple: no Test button, no 'working' line, no expiry or provider note; the model is checked once per tab", async () => {
     const store = createStore();
     const p = store.upsert({ provider: "openrouter", key: "sk-or-v1-abcdef123456", router: "https://openrouter.ai/api/v1", model: "a/busy:free", name: "OpenRouter", limit: "$1.00", expiresAt: new Date(Date.now() + 86400000).toISOString() });
