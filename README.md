@@ -178,26 +178,34 @@ The package's own tests run with `bun test` (happy-dom), with no network.
 
 ### Try it in your browser
 
-The demo signs in with OpenRouter for real, against the package's own source, with no
+The demo runs every provider's real sign-in, against the package's own source, with no
 build step. From the repository folder:
 
 ```sh
 python3 -m http.server 8000
 ```
 
-Then open **http://localhost:8000/demo/** and select Connect. A small window opens on
-openrouter.ai; approve the key there, and the window comes back to the demo with it and
-closes. "Try the key" then sends a message to OpenRouter with that key. The demo suggests a
-$1 limit and a 1-day expiry for the key, which you can change on OpenRouter's screen.
+Then open **http://localhost:8000/demo/**, pick a provider and select Connect. A small
+window opens on the provider's site; approve the key there, and the window comes back to
+the demo with it and closes. "Try the key" then sends a message to that provider with the
+key.
 
+- **Otari, OpenRouter, NanoGPT and Pollinations** are on the page right away; they need no
+  registration. The demo suggests a $1 limit (1 pollen for Pollinations) and a 1-day expiry
+  where the provider takes a suggestion, and you can change both on the provider's screen.
+- **Poe, Hugging Face and Packetwraith Pay** only sign in for a site that registered with
+  them. Open "Add Poe, Hugging Face or Packetwraith Pay" on the demo page, paste the client ID
+  (or the wallet's app ID), and Save. Register the redirect URI the form shows, which is the
+  demo's own address, such as `http://localhost:8000/demo/`. The IDs are saved in this
+  browser only. A Pollinations App Key is optional there too.
 - The callback is the page itself, so it always matches the address you opened:
   `http://localhost:8000/demo/` or `http://127.0.0.1:8000/demo/`. Both are secure contexts.
-  OpenRouter documents `http://localhost` callbacks on any port; if it refuses
-  `127.0.0.1`, use `localhost`.
-- Stay on the address you started with: the key is saved in `localStorage` for that exact
-  origin, so `localhost` and `127.0.0.1` don't share keys.
-- Remove (in the panel's saved list) forgets the key in this browser. The key itself is a
-  real OpenRouter key: delete it at openrouter.ai/settings/keys.
+  A provider may accept only one of them (OpenRouter documents `http://localhost` callbacks
+  on any port); if a sign-in is refused, try the other.
+- Stay on the address you started with: keys and saved IDs are kept in `localStorage` for
+  that exact origin, so `localhost` and `127.0.0.1` don't share them.
+- Remove (in the panel's saved list) forgets the key in this browser. Each key is a real
+  key at its provider: delete it in your account there.
 
 `test/browser/openrouter.html` (same server, http://localhost:8000/test/browser/openrouter.html)
 runs the same sign-in with a log of each event, a saved-key check and the spec checks, for

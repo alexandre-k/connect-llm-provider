@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://openrouter.ai; img-src 'self' data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://openrouter.ai https://api.otari.ai https://eu.api.otari.ai https://nano-gpt.com https://api.nano-gpt.com https://enter.pollinations.ai https://gen.pollinations.ai https://api.poe.com https://huggingface.co https://router.huggingface.co https://llm.packetwraith.site; img-src 'self' data:">
 <title>connect-llm-provider demo: sign in with your own AI</title>
-<meta name="claude:search" content="A minimal demo of the connect-llm-provider web component: a visitor signs in with OpenRouter over OAuth, comes back with a real key saved in the browser, and sends a test message with it.">
+<meta name="claude:search" content="A minimal demo of the connect-llm-provider web component: a visitor signs in with any of its providers (Otari, OpenRouter, NanoGPT, Pollinations, and Poe, Hugging Face or Packetwraith Pay with a client ID) over OAuth, comes back with a real key saved in the browser, and sends a test message with it.">
 <style>
   :root { color-scheme: light dark; --ink: light-dark(#161614, #f3f2ee); --mute: light-dark(#5c5b57, #a8a6a1); --line: light-dark(#dedcd6, #2f2f2f); --surface: light-dark(#f6f5f1, #181818); --accent: light-dark(#0b6577, #4cc9f0); }
   * { box-sizing: border-box; }
@@ -26,6 +26,15 @@
   .answer { white-space: pre-wrap; font-size: 15px; color: var(--ink); min-height: 1.5em; }
   ol { margin: 0; padding-left: 20px; font-size: 14px; color: var(--mute); display: grid; gap: 4px; }
   pre { margin: 0; overflow-x: auto; font: 13px/1.5 ui-monospace, monospace; }
+  details summary { cursor: pointer; font-weight: 600; font-size: 15px; }
+  details[open] summary { margin-bottom: 10px; }
+  .ids { display: grid; gap: 10px; }
+  .ids label { display: grid; gap: 4px; font-size: 14px; }
+  .ids input { font: inherit; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: inherit; }
+  .ids .hint { font-size: 13px; color: var(--mute); }
+  .ids .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  button.plain { font: 600 14px/1 system-ui, sans-serif; padding: 9px 16px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
+  code.uri { user-select: all; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
@@ -48,6 +57,37 @@
     <div class="answer" id="answer" aria-live="polite"></div>
   </section>
 
+  <section class="card" aria-labelledby="ids-title">
+    <details id="ids-details">
+      <summary id="ids-title">Add Poe, Hugging Face or Packetwraith Pay</summary>
+      <form class="ids" id="ids-form">
+        <p>Otari, OpenRouter, NanoGPT and Pollinations need nothing set up. These three only sign in for a site that registered with them, so paste the ID you registered. Use this exact redirect URI: <code class="uri" id="redirect-uri"></code></p>
+        <label>Poe client ID
+          <input name="poe" autocomplete="off" spellcheck="false" maxlength="200">
+          <span class="hint">Register at poe.com/api/clients.</span>
+        </label>
+        <label>Hugging Face client ID
+          <input name="huggingface" autocomplete="off" spellcheck="false" maxlength="200">
+          <span class="hint">A public OAuth app (no secret) at huggingface.co/settings/applications/new, with the inference-api scope.</span>
+        </label>
+        <label>Pollinations App Key (optional)
+          <input name="pollinations" autocomplete="off" spellcheck="false" maxlength="200" placeholder="pk_…">
+          <span class="hint">Pollinations works without one; with one, its consent screen shows your app's name. Make it at enter.pollinations.ai/keys.</span>
+        </label>
+        <label>Packetwraith Pay app ID
+          <input name="packetwraith" autocomplete="off" spellcheck="false" maxlength="200">
+          <span class="hint">The app ID the wallet registered for this page's origin.</span>
+        </label>
+        <p class="hint" id="ids-error" role="alert"></p>
+        <div class="row">
+          <button type="submit" class="send">Save and reload</button>
+          <button type="button" class="plain" id="ids-clear">Clear</button>
+        </div>
+        <p class="hint">Saved in this browser only, for this demo.</p>
+      </form>
+    </details>
+  </section>
+
   <section class="card" aria-labelledby="how-title">
     <h2 id="how-title">How it works</h2>
     <ol>
@@ -58,8 +98,9 @@
     </ol>
     <pre><code>&lt;connect-llm-provider site-name="My Site"&gt;&lt;/connect-llm-provider&gt;
 &lt;script type="module"&gt;
-  import { defineConnectLlmProvider, finishSignIn, openrouter } from "connect-llm-provider";
-  const providers = [openrouter()];
+  import { defineConnectLlmProvider, finishSignIn, otari, openrouter } from "connect-llm-provider";
+  import { nanogpt, pollinations, poe } from "connect-llm-provider/more-providers";
+  const providers = [otari(), openrouter(), nanogpt(), pollinations(), poe({ clientId: "…" })];
   const result = await finishSignIn({ providers }); // first, on every load
   defineConnectLlmProvider();
   const panel = document.querySelector("connect-llm-provider");
