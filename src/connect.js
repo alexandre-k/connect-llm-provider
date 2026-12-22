@@ -29,7 +29,7 @@
 // accepts it.
 
 import { challengeFor, randomText, redirectSignInAvailability } from "./pkce.js";
-import { createStore } from "./store.js";
+import { createStore, LIMIT_RESETS } from "./store.js";
 
 const PENDING_ITEM = "connect-llm-provider-pending-v1";
 // localStorage: { [state]: startedAt } for sign-ins running in their own window.
@@ -92,8 +92,8 @@ export const KEY_EXPIRATIONS = ["1-hour", "1-day", "7-days", "30-days", "90-days
  * provider takes. Anything it does not take is dropped. The visitor can still change both
  * on the provider's own consent screen.
  * @param {any} provider
- * @param {{limit?: string|number|null, expiration?: string|null}} [asked]
- * @returns {{limit?: string, expiration?: string}}
+ * @param {{limit?: string|number|null, expiration?: string|null, limitReset?: string|null}} [asked]
+ * @returns {{limit?: string, expiration?: string, limitReset?: string}}
  */
 export function keyOptionsFor(provider, asked = {}) {
   const caps = provider?.keyOptions;
@@ -107,6 +107,9 @@ export function keyOptionsFor(provider, asked = {}) {
   }
   const expiration = "expiration" in asked ? asked.expiration : caps.expiration?.default;
   if (caps.expiration && expiration && (caps.expiration.choices || KEY_EXPIRATIONS).includes(expiration)) out.expiration = expiration;
+  // How often the limit starts over: only with a limit, and only a period the provider takes.
+  const limitReset = "limitReset" in asked ? asked.limitReset : caps.limitReset?.default;
+  if (caps.limitReset && out.limit && limitReset && (caps.limitReset.choices || LIMIT_RESETS).includes(limitReset)) out.limitReset = limitReset;
   return out;
 }
 
@@ -240,7 +243,7 @@ function clientIdFor(provider) {
   return typeof provider.clientId === "string" && provider.clientId ? provider.clientId : location.origin;
 }
 
-async function authorizeUrl(provider, pending, { siteName, limit, expiration }) {
+async function authorizeUrl(provider, pending, { siteName, limit, expiration, limitReset }) {
   const region = provider.regions?.find((r) => r.id === pending.regionId) || provider.regions?.[0];
   const challenge = await challengeFor(pending.verifier);
   return provider.authorize({
@@ -250,7 +253,7 @@ async function authorizeUrl(provider, pending, { siteName, limit, expiration }) 
     clientId: clientIdFor(provider),
     redirectUri: location.origin + location.pathname,
     keyLabel: keyLabelFor(siteName),
-    ...keyOptionsFor(provider, { ...(limit !== undefined ? { limit } : {}), ...(expiration !== undefined ? { expiration } : {}) }),
+    ...keyOptionsFor(provider, { ...(limit !== undefined ? { limit } : {}), ...(expiration !== undefined ? { expiration } : {}), ...(limitReset !== undefined ? { limitReset } : {}) }),
   });
 }
 
@@ -275,7 +278,7 @@ const WINDOW_FEATURES = "popup,width=520,height=760";
  * provider's consent screen.
  *
  * @param {any} provider
- * @param {{regionId?: string, siteName?: string, store?: ReturnType<typeof createStore>, fetch?: typeof fetch, sameTab?: boolean, reuse?: boolean, limit?: string|number|null, expiration?: string|null, revokeReplaced?: boolean}} [opts]
+ * @param {{regionId?: string, siteName?: string, store?: ReturnType<typeof createStore>, fetch?: typeof fetch, sameTab?: boolean, reuse?: boolean, limit?: string|number|null, expiration?: string|null, limitReset?: string|null, revokeReplaced?: boolean}} [opts]
  * @returns {{done: Promise<SignInResult>, reopen: () => boolean, cancel: () => void}}
  */
 export function startSignIn(provider, opts = {}) {
@@ -303,6 +306,7 @@ function reuseSaved(provider, saved, { store, fetch: fetchFn }) {
     const details = {};
     if (check.limit) details.limit = check.limit;
     if (check.expiresAt) details.expiresAt = check.expiresAt;
+    if (check.limitReset) details.limitReset = check.limitReset;
     const profile = store.upsert({ ...saved, ...details }, { select: true });
     if (profile) store.applyToTab(profile);
     resolveDone(profile ? { ...base, status: "connected", reused: true, profile } : { ...base, status: "failed", code: "save_failed" });
@@ -473,6 +477,7 @@ async function completeCallback(provider, pending, params, { store, fetch: fetch
       key = typeof got.key === "string" ? got.key.trim() : "";
       if (typeof got.expiresAt === "string" && !Number.isNaN(Date.parse(got.expiresAt))) details.expiresAt = got.expiresAt;
       if (typeof got.limit === "string" && got.limit) details.limit = got.limit;
+      if (typeof got.limitReset === "string" && got.limitReset) details.limitReset = got.limitReset;
     } else {
       key = typeof got === "string" ? got.trim() : "";
     }
@@ -629,6 +634,7 @@ function saveConnected(store, provider, key, region, { fetch: fetchFn, revokeRep
     // A new key: what the old one said about its limit and expiry no longer holds.
     limit: details.limit,
     expiresAt: details.expiresAt,
+    limitReset: details.limitReset,
   }, { select: true });
   if (profile) store.applyToTab(profile);
   // The key this one replaces in this browser would otherwise stay alive, unused, on the

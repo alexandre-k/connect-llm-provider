@@ -175,8 +175,13 @@ export function normalizeProfile(raw) {
   // What the provider said about the key: its spending limit ("$5.00") and expiry (ISO).
   if (typeof raw.limit === "string" && raw.limit) out.limit = raw.limit.slice(0, 40);
   if (typeof raw.expiresAt === "string" && !Number.isNaN(Date.parse(raw.expiresAt))) out.expiresAt = raw.expiresAt;
+  // How often the spending limit starts over, when the provider says.
+  if (LIMIT_RESETS.includes(raw.limitReset)) out.limitReset = raw.limitReset;
   return out;
 }
+
+/** How often a key's spending limit can start over. */
+export const LIMIT_RESETS = ["daily", "weekly", "monthly"];
 
 /** A readable default name from the address and model. */
 export function guessName({ router = "", model = "" } = {}) {

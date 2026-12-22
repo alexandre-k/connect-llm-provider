@@ -45,9 +45,12 @@
 
 /**
  * @typedef {object} KeyOptions
- * @property {{default?: string}} [limit]   The sign-in takes a spending limit in USD.
+ * @property {{default?: string, unit?: string, max?: number}} [limit]   The sign-in takes a spending limit (USD unless `unit` says).
+ * @property {{default?: string, choices?: string[]}} [limitReset]  The sign-in takes how often that limit starts over ("daily", "weekly", "monthly").
  * @property {{default?: string, choices?: string[]}} [expiration]  The sign-in takes an expiry.
  */
+
+import { LIMIT_RESETS } from "./store.js";
 
 /** The expiries the Otari and OpenRouter consent screens take. */
 export const EXPIRATIONS = ["1-hour", "1-day", "7-days", "30-days", "90-days", "180-days", "1-year", "never"];
@@ -57,7 +60,7 @@ export const EXPIRATIONS = ["1-hour", "1-day", "7-days", "30-days", "90-days", "
  * @param {object} cfg
  * @param {string} cfg.id
  * @param {string} cfg.name
- * @param {(ctx: {challenge:string, state:string, redirectUri:string, clientId:string, region?:Region, keyLabel:string, limit?:string, expiration?:string}) => string} cfg.authorize
+ * @param {(ctx: {challenge:string, state:string, redirectUri:string, clientId:string, region?:Region, keyLabel:string, limit?:string, limitReset?:string, expiration?:string}) => string} cfg.authorize
  *   Returns the provider URL to send the visitor to. `limit` and `expiration` are set only
  *   when the provider declares them in `keyOptions` and the site or visitor picked them.
  * @param {(ctx: {code:string, verifier:string, redirectUri:string, clientId:string, region?:Region, fetch: typeof fetch}) => Promise<string|{key: string, expiresAt?: string, limit?: string}>} cfg.exchange
@@ -245,10 +248,11 @@ export function openrouter(opts = {}) {
       if (expiration) url.searchParams.set("expiration", expiration);
       return url.toString();
     },
-    // OpenRouter's key endpoint reports the key's credit limit (null when it has none).
+    // OpenRouter's key endpoint reports the key's credit limit (null when it has none)
+    // and how often it resets.
     async describeKey({ key, fetch }) {
       const c = await openrouterKeyInfo(key, fetch);
-      return c.limit ? { limit: c.limit } : null;
+      return c.limit ? { limit: c.limit, ...(c.limitReset ? { limitReset: c.limitReset } : {}) } : null;
     },
     checkKey: ({ key, fetch }) => openrouterKeyInfo(key, fetch),
     async exchange({ code, verifier, fetch }) {
@@ -276,6 +280,7 @@ async function openrouterKeyInfo(key, fetchFn) {
   const d = (await readJson(r))?.data || {};
   const out = { valid: true };
   if (typeof d.limit === "number") out.limit = `$${d.limit.toFixed(2)}`;
+  if (LIMIT_RESETS.includes(d.limit_reset)) out.limitReset = d.limit_reset;
   if (typeof d.limit_remaining === "number") {
     out.remaining = `$${d.limit_remaining.toFixed(2)}`;
     if (d.limit_remaining <= 0) out.valid = false;
