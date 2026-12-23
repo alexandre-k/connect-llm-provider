@@ -93,7 +93,11 @@ visitor can still change on the provider's screen.
 | Packetwraith Pay | No public spec; the wallet's integration contract is in `src/providers.js` | App ID registered with the wallet | No: the wallet's window sets it | No | No | No | Model list |
 
 OpenRouter's PKCE page lists `callback_url`, `code_challenge`, `code_challenge_method`,
-`key_label`, `workspace_id`, `required_workspace_id` and `state`. The package also sends
+`key_label`, `workspace_id`, `required_workspace_id` and `state`. In practice OpenRouter
+sends the visitor back to `callback_url` with `code` added to that URL's own query and no
+top-level `state`, so the package puts the state inside `callback_url` and sends no
+top-level `state`. A reply that still comes back with no state is matched to the sign-in
+this tab or window holds (`replyMayLackState`); PKCE still ties the code to that sign-in. The package also sends
 `limit` and `expiration`, which OpenRouter's screen has shown, but which that page doesn't
 list. Check them on a real sign-in. Key tags and the limit reset period can only be set
 through OpenRouter's management API, which needs a server key, so the package only reads

@@ -290,6 +290,97 @@ describe("sign-in in a new window", () => {
   });
 });
 
+describe("OpenRouter's reply", () => {
+  function fakeChannelBus() {
+    const chans = [];
+    globalThis.BroadcastChannel = class {
+      constructor(name) { this.name = name; chans.push(this); }
+      postMessage(data) { for (const c of chans) if (c !== this && c.name === this.name && c.onmessage) queueMicrotask(() => c.onmessage({ data })); }
+      close() { const i = chans.indexOf(this); if (i >= 0) chans.splice(i, 1); }
+    };
+  }
+  const keyReply = async () => new Response(JSON.stringify({ key: "sk-or-v1-fromwindow1234" }), { status: 200 });
+
+  // OpenRouter sends the visitor to callback_url with ?code= appended to the callback URL's
+  // own query, and drops a top-level state.
+  function openrouterReturn(authorizeUrl, code) {
+    const cb = new URL(new URL(authorizeUrl).searchParams.get("callback_url"));
+    cb.searchParams.set("code", code);
+    return cb.href;
+  }
+
+  test("the state rides inside callback_url, not beside it", async () => {
+    const url = new URL(await openrouter().authorize({ challenge: "ch", state: "bcp.abc123", redirectUri: "https://news.example.org/story/1", keyLabel: "News" }));
+    expect(url.searchParams.get("state")).toBe(null);
+    const cb = new URL(url.searchParams.get("callback_url"));
+    expect(cb.origin + cb.pathname).toBe("https://news.example.org/story/1");
+    expect(cb.searchParams.get("state")).toBe("bcp.abc123");
+  });
+
+  test("the sign-in window comes back, hands the code over and the opening tab saves the key", async () => {
+    fakeChannelBus();
+    const win = { location: { href: "" }, closed: false, close() { this.closed = true; } };
+    globalThis.open = () => win;
+    globalThis.addEventListener = () => {}; globalThis.removeEventListener = () => {};
+    const o = openrouter();
+    const store = createStore();
+    const handle = startSignIn(o, { store, fetch: keyReply, reuse: false });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(new URL(win.location.href).origin).toBe("https://openrouter.ai");
+    setPage(openrouterReturn(win.location.href, "or1"));
+    globalThis.close = () => {};
+    const relayed = await finishSignIn({ providers: [o], store, relayWaitMs: 500 });
+    expect(relayed.status).toBe("relayed");
+    expect(location.search).toBe("?x=1");
+    const r = await handle.done;
+    expect(r.status).toBe("connected");
+    expect(store.active().key).toBe("sk-or-v1-fromwindow1234");
+    expect(win.closed).toBe(true);
+  });
+
+  test("a reply with no state at all still reaches the tab that started the sign-in", async () => {
+    fakeChannelBus();
+    const win = { location: { href: "" }, closed: false, close() { this.closed = true; } };
+    globalThis.open = () => win;
+    globalThis.addEventListener = () => {}; globalThis.removeEventListener = () => {};
+    const o = openrouter();
+    const store = createStore();
+    const handle = startSignIn(o, { store, fetch: keyReply, reuse: false });
+    await new Promise((r) => setTimeout(r, 20));
+    // The window holds the browser's copy of the opening tab's sessionStorage.
+    setPage("https://news.example.org/story/1?code=or2");
+    globalThis.close = () => {};
+    const relayed = await finishSignIn({ providers: [o], store, relayWaitMs: 500 });
+    expect(relayed.status).toBe("relayed");
+    const r = await handle.done;
+    expect(r.status).toBe("connected");
+    expect(win.closed).toBe(true);
+  });
+
+  test("a same-tab sign-in that comes back with no state is finished", async () => {
+    globalThis.open = () => null;
+    const o = openrouter();
+    const store = createStore();
+    startSignIn(o, { store, reuse: false });
+    await new Promise((r) => setTimeout(r, 30));
+    setPage("https://news.example.org/story/1?code=or3");
+    const r = await finishSignIn({ providers: [o], store, fetch: keyReply });
+    expect(r.status).toBe("connected");
+    expect(location.search).toBe("?x=1");
+  });
+
+  test("a stateless reply is not accepted for a provider that sends the state back", async () => {
+    globalThis.open = () => null;
+    const o = otari();
+    startSignIn(o, { regionId: "us", reuse: false });
+    await new Promise((r) => setTimeout(r, 30));
+    setPage("https://news.example.org/story/1?code=abc&iss=https%3A%2F%2Fapi.otari.ai");
+    const r = await finishSignIn({ providers: [o], fetch: async () => { throw new Error("must not swap"); } });
+    expect(r.status).toBe("failed");
+    expect(r.code).toBe("state_mismatch");
+  });
+});
+
 describe("a sign-in window cut off from the tab that opened it", () => {
   // Two tabs of one site: localStorage is shared, sessionStorage is each tab's own, and a
   // "storage" event reaches the other tab. No BroadcastChannel, no window.opener.

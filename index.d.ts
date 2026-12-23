@@ -95,6 +95,8 @@ export interface RedirectProvider extends ProviderBase {
   /** The provider's sign-in address, shown as "Continue to …" when it has no regions. */
   signInUrl?: string;
   checkReply(params: URLSearchParams, region?: Region): string | null;
+  /** The provider may send the code back without the state (OpenRouter): such a reply goes to the sign-in this tab or window holds. */
+  replyMayLackState?: boolean;
 }
 export interface PopupProvider extends ProviderBase {
   kind: "popup"; origin: string; features: string;

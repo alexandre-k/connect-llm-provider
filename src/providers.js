@@ -228,7 +228,8 @@ export function otari(opts = {}) {
  * @param {{model?: string, limit?: string|null, expiration?: string|null}} [opts]
  *   limit/expiration: defaults to suggest when the site or visitor picks none.
  */
-// Spec: OpenRouter OAuth PKCE (callback_url, code_challenge, key_label; limit and expiration not in its docs)
+// Spec: OpenRouter OAuth PKCE (callback_url, code_challenge, key_label; limit and expiration not in its docs;
+// state documented, but in practice only callback_url's own query comes back)
 export function openrouter(opts = {}) {
   return pkceProvider({
     id: "openrouter",
@@ -251,12 +252,18 @@ export function openrouter(opts = {}) {
       limit: { default: opts.limit ?? undefined },
       expiration: { default: opts.expiration ?? undefined, choices: EXPIRATIONS },
     },
+    // OpenRouter sends the visitor back to callback_url with ?code= and the callback URL's
+    // own query, but not a top-level state, whatever its docs say. So the state rides in
+    // callback_url itself, and a reply that still comes back without it is matched to this
+    // tab's own sign-in (replyMayLackState); PKCE still ties the code to this tab.
+    replyMayLackState: true,
     authorize({ challenge, state, redirectUri, keyLabel, limit, expiration }) {
       const url = new URL("https://openrouter.ai/auth");
-      url.searchParams.set("callback_url", redirectUri);
+      const callback = new URL(redirectUri);
+      callback.searchParams.set("state", state);
+      url.searchParams.set("callback_url", callback.toString());
       url.searchParams.set("code_challenge", challenge);
       url.searchParams.set("code_challenge_method", "S256");
-      url.searchParams.set("state", state);
       if (keyLabel) url.searchParams.set("key_label", keyLabel.slice(0, 100));
       if (limit) url.searchParams.set("limit", limit);
       if (expiration) url.searchParams.set("expiration", expiration);
