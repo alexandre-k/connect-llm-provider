@@ -229,6 +229,11 @@ describe("own model", () => {
     const r = await testConnection("https://x/v1", "k", { fetch: async () => new Response("", { status: 401 }) });
     expect(r.reason).toBe("refused");
   });
+  test("no answer in time is a timeout; a failed request is unreachable", async () => {
+    const slow = async () => { throw Object.assign(new Error("signal timed out"), { name: "TimeoutError" }); };
+    expect((await testConnection("https://x/v1", "k", { fetch: slow })).reason).toBe("timeout");
+    expect((await testConnection("https://x/v1", "k", { fetch: async () => { throw new TypeError("Failed to fetch"); } })).reason).toBe("unreachable");
+  });
 });
 
 describe("sign-in in a new window", () => {

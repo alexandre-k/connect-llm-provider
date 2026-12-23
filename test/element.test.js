@@ -403,6 +403,43 @@ describe("<connect-llm-provider>", () => {
     clearModelBusy("https://api.otari.ai/api/v1", "alibaba/qwen3.8-flash");
   });
 
+  test("Packetwraith Pay: the model list answers but a test message times out: no 'can't reach', the next model is tried", async () => {
+    const store = createStore();
+    const p = store.upsert({ provider: "packetwraith-pay", key: "bk_abcdef123456", router: "https://llm.packetwraith.site/v1", model: "openrouter/free", name: "Packetwraith Pay" });
+    store.applyToTab(p);
+    const asked = [];
+    globalThis.fetch = async (url, init) => {
+      if (String(url).endsWith("/models")) return new Response(JSON.stringify({ data: [{ id: "openrouter/free" }, { id: "tools" }] }), { status: 200 });
+      const model = JSON.parse(init.body).model;
+      asked.push(model);
+      if (model === "openrouter/free") throw Object.assign(new Error("signal timed out"), { name: "TimeoutError" });
+      return new Response(JSON.stringify({ choices: [{ message: { content: "OK" } }] }), { status: 200 });
+    };
+    const el = mount();
+    await tick(20);
+    expect(asked).toEqual(["openrouter/free", "tools"]);
+    expect(byId(el, "result").textContent).not.toContain("Can't reach");
+    expect(createStore().active().model).toBe("tools");
+    clearModelBusy("https://llm.packetwraith.site/v1", "openrouter/free");
+  });
+
+  test("when no model answers a test message in time, the panel says so instead of 'can't reach'", async () => {
+    const store = createStore();
+    const p = store.upsert({ provider: "packetwraith-pay", key: "bk_abcdef123456", router: "https://llm.packetwraith.site/v1", model: "openrouter/free", name: "Packetwraith Pay" });
+    store.applyToTab(p);
+    globalThis.fetch = async (url) => {
+      if (String(url).endsWith("/models")) return new Response(JSON.stringify({ data: [{ id: "openrouter/free" }, { id: "tools" }] }), { status: 200 });
+      throw Object.assign(new Error("signal timed out"), { name: "TimeoutError" });
+    };
+    const el = mount();
+    await tick(20);
+    const text = byId(el, "result").textContent;
+    expect(text).not.toContain("Can't reach");
+    expect(text).toContain("llm.packetwraith.site is connected, but no model answered");
+    clearModelBusy("https://llm.packetwraith.site/v1", "openrouter/free");
+    clearModelBusy("https://llm.packetwraith.site/v1", "tools");
+  });
+
   test("a busy model leaves the model list, the one in use says so, and both come back", async () => {
     const profile = connectOtari();
     globalThis.fetch = async () => new Response(JSON.stringify({ data: [{ id: "alibaba/qwen3.8-flash" }, { id: "meta/llama-4-scout" }, { id: "busy/one" }] }), { status: 200 });

@@ -1,6 +1,6 @@
 {
   "name": "connect-llm-provider",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Let visitors of your website use their own LLM provider by signing in with OAuth (Otari, OpenRouter, a credits wallet, and optionally NanoGPT, Poe, Hugging Face or Pollinations, or your own), or with a pasted key for OpenAI, Anthropic, Gemini and four more. Works in React, Vue, Svelte, Angular or plain HTML. No key to copy for OAuth, clear errors, a connection test and Open Agentic Web spec checks. Keys stay in the browser.",
   "type": "module",
   "main": "./src/index.js",
