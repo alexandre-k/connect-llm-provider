@@ -88,7 +88,8 @@ function forgetWorks(router, model) {
  * answers is noted as working; one that answers 429 or 5xx is busy for its Retry-After,
  * and one that answers any other error (402 no credit, 404 no route, 400 refused) is left
  * out for an hour. 401 and 403 are about the key, not the model, so they mark nothing.
- * @returns {Promise<{ok: boolean, status?: number, reason?: "unreachable"}>}
+ * A model that gives no answer within `timeoutMs` is busy for a few minutes (reason "timeout").
+ * @returns {Promise<{ok: boolean, status?: number, reason?: "unreachable"|"timeout"}>}
  */
 // Spec: OpenAI chat completions API (POST /chat/completions, max_tokens or max_completion_tokens)
 export async function checkModel(setup, { providers = [], fetch: fetchFn = globalThis.fetch?.bind(globalThis), timeoutMs = 20000 } = {}) {
@@ -104,7 +105,14 @@ export async function checkModel(setup, { providers = [], fetch: fetchFn = globa
       cache: "no-store",
       signal: AbortSignal.timeout(timeoutMs),
     });
-  } catch {
+  } catch (e) {
+    // No answer in time is about the model, not the server: a free model that waits for a
+    // shared pool can take longer than the check allows. It sits out a few minutes, so the
+    // next check tries another model.
+    if (e?.name === "TimeoutError") {
+      markModelBusy(setup.router, setup.model, { retryAfterMs: DEFAULT_WAIT_MS, status: 0 });
+      return { ok: false, reason: "timeout" };
+    }
     return { ok: false, reason: "unreachable" };
   }
   if (r.ok) markModelWorks(setup.router, setup.model);

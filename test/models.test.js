@@ -10,7 +10,7 @@ class MemoryStorage {
 }
 beforeEach(() => { globalThis.localStorage = new MemoryStorage(); });
 
-const { callModel, reportModelResult, markModelBusy, modelBusyUntil, nextModelReturn, retryAfterMs, anthropic, openrouter } = await import("../src/headless.js");
+const { callModel, checkModel, reportModelResult, markModelBusy, modelBusyUntil, nextModelReturn, retryAfterMs, anthropic, openrouter } = await import("../src/headless.js");
 const setup = { key: "sk-or-v1-abc", router: "https://openrouter.ai/api/v1", model: "google/gemma-4-31b-it:free" };
 
 describe("busy models", () => {
@@ -62,5 +62,14 @@ describe("busy models", () => {
 
   test("OpenRouter's default model is its free router", () => {
     expect(openrouter().model).toBe("openrouter/free");
+  });
+
+  test("checkModel: no answer in time is a timeout and the model sits out; a failed request is unreachable", async () => {
+    const slow = () => Promise.reject(Object.assign(new Error("signal timed out"), { name: "TimeoutError" }));
+    expect(await checkModel(setup, { fetch: slow })).toEqual({ ok: false, reason: "timeout" });
+    expect(modelBusyUntil(setup.router, setup.model)).toBeGreaterThan(Date.now());
+    const other = { ...setup, model: "other/model" };
+    expect(await checkModel(other, { fetch: () => Promise.reject(new TypeError("Failed to fetch")) })).toEqual({ ok: false, reason: "unreachable" });
+    expect(modelBusyUntil(other.router, other.model)).toBe(0);
   });
 });

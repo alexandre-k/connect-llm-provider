@@ -154,7 +154,7 @@ export function retryAfterMs(response: Response): number | undefined;
 /** 429 or 5xx marks the setup's model busy (for its Retry-After), 402 or 404 for an hour; a success notes it as working. */
 export function reportModelResult(setup: { router: string; model: string } | null, response: Response): boolean;
 /** Ask a model for a few tokens: notes it as working, or busy (429, 5xx) or left out for an hour (other errors). */
-export function checkModel(setup: { key?: string; router: string; model: string }, opts?: { providers?: Provider[]; fetch?: typeof fetch; timeoutMs?: number }): Promise<{ ok: boolean; status?: number; reason?: "unreachable" }>;
+export function checkModel(setup: { key?: string; router: string; model: string }, opts?: { providers?: Provider[]; fetch?: typeof fetch; timeoutMs?: number }): Promise<{ ok: boolean; status?: number; reason?: "unreachable" | "timeout" }>;
 /** Note that a model answered, so the panel lists it for a few hours. */
 export function markModelWorks(router: string, model: string): void;
 /** Whether a model answered a check or a call in the last few hours. */
@@ -249,7 +249,7 @@ export function checkAddress(value: string, opts?: { key?: string }):
 /** Whether a model can answer a chat: false for picture, sound and embedding models. Takes an id or a /models entry. */
 export function isChatModel(model: string | { id?: string; name?: string; type?: string; modality?: string; output_modalities?: string[]; architecture?: { modality?: string; output_modalities?: string[] } }): boolean;
 export function testConnection(router: string, key?: string, opts?: { fetch?: typeof fetch; timeoutMs?: number; headers?: Record<string, string> }):
-  Promise<{ ok: boolean; status?: number; ms?: number; models: string[]; prices?: Record<string, number>; reason?: "refused" | "unreachable" | "http" }>;
+  Promise<{ ok: boolean; status?: number; ms?: number; models: string[]; prices?: Record<string, number>; reason?: "refused" | "unreachable" | "timeout" | "http" }>;
 
 export interface SpecCheck {
   id: "key-not-in-url" | "key-not-in-cookie" | "key-matches-router" | "profiles-deletable" | "secure-context" | "not-framed" | "no-third-party-scripts" | "csp" | string;

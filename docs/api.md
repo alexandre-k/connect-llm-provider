@@ -263,7 +263,7 @@ by default, and why.
 |---|---|
 | `headersFor(setup, providers)` | `Authorization`, `Content-Type`, and any header the provider needs from a browser (Anthropic's). Use it for your own model calls. |
 | `callModel(setup, body, { providers, fetch, signal })` | `POST {router}/chat/completions` with the setup's key and model, and notes how the model did. Returns the `Response`. |
-| `checkModel(setup, { providers, fetch, timeoutMs })` | Asks a model for a few tokens. `{ ok, status, reason }`. |
+| `checkModel(setup, { providers, fetch, timeoutMs })` | Asks a model for a few tokens. `{ ok, status, reason }`; `reason` is `"timeout"` when the model gave no answer in time (it is then busy for a few minutes) or `"unreachable"` when the request failed. |
 | `testConnection(router, key, { fetch, timeoutMs, headers })` | `GET /models`: `{ ok, status, ms, models, prices, reason }`. `models` leaves out picture, sound and embedding models, and models marked unavailable. |
 | `isChatModel(model)` | Whether a model id, or a `/models` entry, can answer a chat. |
 | `reportModelResult(setup, response)` | Notes how a model did after your own `fetch`: 429 or 5xx is busy for its `Retry-After`, 402 or 404 for an hour, a success marks it as working. |

@@ -723,7 +723,7 @@ export function checkAddress(value, { key = "" } = {}) {
  * @param {string} router
  * @param {string} [key]
  * @param {{fetch?: typeof fetch, timeoutMs?: number}} [opts]
- * @returns {Promise<{ok: boolean, status?: number, ms?: number, models: string[], reason?: "refused"|"unreachable"|"http"}>}
+ * @returns {Promise<{ok: boolean, status?: number, ms?: number, models: string[], reason?: "refused"|"unreachable"|"timeout"|"http"}>}
  */
 // Models that make pictures, sound or embeddings can't answer a chat, so the list leaves
 // them out: by what the provider says the model outputs, and else by well-known names.
@@ -747,8 +747,9 @@ export async function testConnection(router, key = "", { fetch: fetchFn = global
   let r;
   try {
     r = await fetchFn(`${router.replace(/\/+$/, "")}/models`, { headers, cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(timeoutMs) });
-  } catch {
-    return { ok: false, models: [], reason: "unreachable" };
+  } catch (e) {
+    // A server that is slow to answer is not one the page can't reach: say which it was.
+    return { ok: false, models: [], reason: e?.name === "TimeoutError" ? "timeout" : "unreachable" };
   }
   const ms = Math.round(performance.now() - t0);
   if (r.status === 401 || r.status === 403) return { ok: false, status: r.status, ms, models: [], reason: "refused" };

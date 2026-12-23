@@ -340,7 +340,9 @@ export class ConnectLlmProviderElement extends HTMLElement {
         checks++;
         const r = await checkModel({ ...p, model: m }, { providers: this._providers });
         if (this._connectedProfile()?.id !== p.id) return null;
-        if (r.reason === "unreachable") return { state: "bad", text: this.t("testUnreachable", { host: hostOf(router), name: prov?.name || p.name }) };
+        // The model list already answered, so the server is reachable: a test message that
+        // times out or drops is about that model, and the next one is tried.
+        if (r.reason) { statuses.push(r.reason); this._render(); continue; }
         if (r.status === 401 || r.status === 403) return { state: "bad", text: this.t("testRefused", { name: prov?.name || p.name, status: r.status }) };
         statuses.push(r.status);
         if (r.ok) working++;
@@ -356,6 +358,7 @@ export class ConnectLlmProviderElement extends HTMLElement {
           return { state: "ok", notice: true, text: this.t("modelSwitched", { from: cur.model, to }) };
         }
         if (statuses.length && statuses.every((st) => st === 402)) return { state: "bad", text: this.t("modelNoCredit", { name: prov?.name || p.name }) };
+        if (statuses.length && statuses.every((st) => typeof st === "string")) return { state: "bad", text: this.t("modelNoReply", { host: hostOf(router), name: prov?.name || p.name, model: cur.model }) };
         return { state: "bad", text: this.t("modelNoneUsable", { model: cur.model }) };
       }
       return { state: "ok", text: force ? this.t("testOkModel", { model: cur.model }) : this.t("testOk") };
@@ -407,7 +410,7 @@ export class ConnectLlmProviderElement extends HTMLElement {
       this._render();
     } else {
       const vars = { name: prov?.name || p.name, status: r.status, host: hostOf(p.router) };
-      this._test = { state: "bad", text: this.t(r.reason === "refused" ? "testRefused" : r.reason === "http" ? "testHttp" : "testUnreachable", vars) };
+      this._test = { state: "bad", text: this.t(r.reason === "refused" ? "testRefused" : r.reason === "http" ? "testHttp" : r.reason === "timeout" ? "testTimeout" : "testUnreachable", vars) };
     }
     this._render();
   }
