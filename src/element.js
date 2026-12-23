@@ -8,14 +8,16 @@
 // Types and a strict Content Security Policy. Its styles are a constructed stylesheet.
 // A host page can add its own cards around the provider list with slot="before-providers"
 // and slot="after-providers" (for example a disabled "Coming soon" option). The older names
-// before-account and after-account still work.
+// before-account and after-account still work. Next to sign-in providers, the paste-a-key
+// providers and the visitor's own server (ownServer()) sit together under "Use my own
+// model", closed until the visitor opens it or one of them is in use.
 
 import { STRINGS, fill, messageFor } from "./strings.js";
 import { sharedSheet, CSS } from "./styles.js";
 import { createStore, keyHint, LIMIT_RESETS } from "./store.js";
 import { defaultProviders, providerForKey } from "./providers.js";
 import { checkModel, modelBusyUntil, modelWorks, nextModelReturn, onModelStatus } from "./models.js";
-import { availability, connectWithKey, finishSignIn, hasPendingSignIn, isChatModel, keyOptionsFor, revokeKey, savedKeyFor, signInHost, startSignIn, testConnection } from "./connect.js";
+import { availability, connectWithEndpoint, connectWithKey, finishSignIn, hasPendingSignIn, isChatModel, keyOptionsFor, revokeKey, savedKeyFor, signInHost, startSignIn, testConnection } from "./connect.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 const ICONS = {
@@ -62,7 +64,7 @@ let uid = 0;
 
 // Spec: Custom Elements (autonomous custom element)
 export class ConnectLlmProviderElement extends HTMLElement {
-  static get observedAttributes() { return ["site-name", "simple", "no-icons", "encryption", "hide-header", "hide-saved", "hide-footer"]; }
+  static get observedAttributes() { return ["site-name", "simple", "no-icons", "encryption", "hide-header", "hide-saved", "hide-footer", "own-open"]; }
 
   constructor() {
     super();
@@ -91,6 +93,8 @@ export class ConnectLlmProviderElement extends HTMLElement {
     this._confirmClear = false;
     this._tested = "";
     this._keys = {};     // what the visitor typed in each paste-a-key field (never saved until it works)
+    this._endpoint = { address: "", key: "", model: "" }; // what the visitor typed for their own server
+    this._ownOpen = null; // "Use my own model" opened or closed by the visitor; null follows the setup in use
   }
 
   /** The sign-in providers to offer (see providers.js). */
@@ -205,6 +209,7 @@ export class ConnectLlmProviderElement extends HTMLElement {
     const p = this._provider(id);
     if (!p || !availability(p).ok) return;
     if (p.kind === "key") return this._connectKey(p, { fresh });
+    if (p.kind === "endpoint") return this._connectEndpoint(p);
     this._signIn?.cancel();
     this._notice = null;
     this._busy = p.id;
@@ -221,6 +226,26 @@ export class ConnectLlmProviderElement extends HTMLElement {
     this._root.getElementById(`${this._id}-cancel`)?.focus();
     const handle = this._signIn;
     handle.done.then((r) => { if (this._signIn === handle) this.showResult(r); });
+  }
+
+  // The visitor's own server: check its address and model list, then save it.
+  async _connectEndpoint(p) {
+    this._notice = null;
+    this._busy = p.id;
+    this._render();
+    const entry = { ...this._endpoint };
+    const r = await connectWithEndpoint(p, entry, { store: this._store });
+    this._busy = "";
+    if (r.status === "connected") {
+      this._endpoint = { address: "", key: "", model: "" };
+      if (r.models?.length) this._models[r.profile.id] = r.models;
+      return this.showResult(r);
+    }
+    const vars = { name: p.name, host: hostOf(String(entry.address || "").trim()), status: r.httpStatus ?? "" };
+    this._notice = { tone: "bad", title: this.t("endpointFailedTitle", { name: p.name }), text: this.t(r.code, vars) };
+    this.dispatchEvent(new CustomEvent("llm-signin", { bubbles: true, composed: true, detail: { status: "error", providerId: p.id, code: r.code, reused: false } }));
+    this._render();
+    this._root.getElementById(`${this._id}-ep-${r.code === "key_needed" || r.code === "key_refused" ? "key" : r.code === "model_needed" ? "model" : "address"}`)?.focus();
   }
 
   // A pasted key: check it against the provider, then save it. A saved one is used again.
@@ -423,14 +448,20 @@ export class ConnectLlmProviderElement extends HTMLElement {
     const focused = this._root.activeElement?.id;
     const on = this._connectedProfile();
     if (on && this._tested !== on.id && !this._test) queueMicrotask(() => this._runTest());
+    // Paste-a-key providers and the visitor's own server go under "Use my own model" when
+    // the panel also offers a sign-in. With no sign-in to offer, they make the list.
+    const own = this._providers.filter((p) => p.kind === "key" || p.kind === "endpoint");
+    const main = this._providers.filter((p) => !own.includes(p));
+    const grouped = main.length > 0 && own.length > 0;
     // Spec: CSS Shadow Parts (every part name the page can style with ::part())
     const panel = h("div", { class: "panel", part: "panel" },
       this.hasAttribute("hide-header") ? null : this._head(),
       this._noticeBox(),
       h("slot", { name: "before-providers" }),
       h("slot", { name: "before-account" }),
-      h("ul", { class: "tiles", "aria-label": this.t("providersLabel") }, this._providers.map((p) => this._tile(p))),
+      h("ul", { class: "tiles", "aria-label": this.t("providersLabel") }, (grouped ? main : this._providers).map((p) => this._tile(p))),
       h("slot", { name: "after-account" }),
+      grouped ? this._ownSection(own) : null,
       h("slot", { name: "after-providers" }),
       // simple leaves out the saved list too: Connect still uses a saved key.
       this.hasAttribute("hide-saved") || this._simple() ? null : this._saved(),
@@ -454,7 +485,7 @@ export class ConnectLlmProviderElement extends HTMLElement {
   _head() {
     return h("header", { class: "head", part: "header" },
       h("h2", { text: this.t("title") }),
-      h("p", { class: "sub", text: this.t(this._providers.some((p) => p.kind === "key") ? "subtitleWithKeys" : "subtitle") }),
+      h("p", { class: "sub", text: this.t(this._providers.some((p) => p.kind === "key" || p.kind === "endpoint") ? "subtitleWithKeys" : "subtitle") }),
       this._status());
   }
 
@@ -479,14 +510,37 @@ export class ConnectLlmProviderElement extends HTMLElement {
       prov?.manageUrl ? h("a", { href: prov.manageUrl, target: "_blank", rel: "noopener noreferrer" }, `${this.t("manageKey", { name: prov.name })} ↗`) : null);
   }
 
+  // "Use my own model": the paste-a-key providers and the visitor's own server, behind a
+  // Show button. It opens by itself while one of them is in use, or with own-open.
+  _ownSection(own) {
+    const conn = this._connectedProfile();
+    const inUse = !!conn && own.some((p) => p.id === this._providerOf(conn)?.id);
+    const open = this._ownOpen ?? (inUse || this.hasAttribute("own-open"));
+    const keys = own.filter((p) => p.kind === "key").map((p) => p.name);
+    const server = own.some((p) => p.kind === "endpoint");
+    const names = keys.length > 3 ? this.t("ownAndOthers", { names: keys.slice(0, 3).join(", ") }) : keys.join(", ");
+    const desc = keys.length && server ? this.t("ownDescBoth", { names }) : keys.length ? this.t("ownDescKeys", { names }) : this.t("ownDescServer");
+    const headId = `${this._id}-own-h`;
+    const listId = `${this._id}-own`;
+    return h("section", { class: `own${open ? " open" : ""}`, part: "own-model", "aria-labelledby": headId },
+      h("div", { class: "own-head" },
+        h("div", { class: "own-t" },
+          h("h3", { id: headId, text: this.t("ownTitle") }),
+          h("p", { class: "note", text: desc })),
+        h("button", { type: "button", class: "own-toggle", id: `${this._id}-own-toggle`, "aria-expanded": open ? "true" : "false", "aria-controls": listId,
+          text: this.t(open ? "ownHide" : "ownShow"), onclick: () => { this._ownOpen = !open; this._render(); } })),
+      h("ul", { class: "tiles", id: listId, "aria-label": this.t("ownLabel"), hidden: !open }, open ? own.map((p) => this._tile(p)) : []));
+  }
+
   _tile(p) {
     const conn = this._connectedProfile();
     const on = !!conn && this._providerOf(conn)?.id === p.id;
     const busy = this._busy === p.id;
     const av = availability(p);
     const isKey = p.kind === "key";
+    const isEndpoint = p.kind === "endpoint";
     const goId = `${this._id}-go-${p.id}`;
-    const found = on ? null : savedKeyFor(p, { store: this._store, regionId: this._regions[p.id] || p.regions?.[0]?.id });
+    const found = on || isEndpoint ? null : savedKeyFor(p, { store: this._store, regionId: this._regions[p.id] || p.regions?.[0]?.id });
     // An expired key can't be used again: Connect makes a new one.
     const expired = !!found?.expiresAt && Date.parse(found.expiresAt) <= Date.now();
     const saved = expired ? null : found;
@@ -499,9 +553,9 @@ export class ConnectLlmProviderElement extends HTMLElement {
     let go = null;
     if (busy) {
       go = h("button", { type: "button", class: "primary go", part: "connect-button", id: goId, "aria-busy": "true", disabled: true },
-        h("span", { class: "spin", "aria-hidden": "true" }), h("span", { text: this.t(isKey ? "checkingKey" : "connecting") }));
+        h("span", { class: "spin", "aria-hidden": "true" }), h("span", { text: this.t(isEndpoint ? "checkingServer" : isKey ? "checkingKey" : "connecting") }));
     } else if (on) {
-      go = isKey || this._simple() ? null : h("button", { type: "button", class: "go", part: "connect-button", id: goId, disabled: !av.ok || !!this._busy,
+      go = isKey || isEndpoint || this._simple() ? null : h("button", { type: "button", class: "go", part: "connect-button", id: goId, disabled: !av.ok || !!this._busy,
         "aria-label": this.t("newKeyTo", { name: p.name }), text: this.t("newKey"), onclick: () => this._connect(p.id, { fresh: true }) });
     } else {
       go = h("button", { type: "button", class: "primary go", part: "connect-button", id: goId, disabled: !av.ok || !!this._busy,
@@ -533,8 +587,8 @@ export class ConnectLlmProviderElement extends HTMLElement {
       saved && !busy && !this._simple() ? h("button", { type: "button", class: "link", id: `${this._id}-new-${p.id}`, disabled: !av.ok || !!this._busy,
         "aria-label": this.t(isKey ? "otherKeyTo" : "newKeyTo", { name: p.name }), text: this.t(isKey ? "otherKey" : "newKey"),
         onclick: () => (isKey ? this._forgetForPaste(saved) : this._connect(p.id, { fresh: true })) }) : null,
-      on || busy || saved || !av.ok ? null : isKey ? this._keyField(p) : this._limitsFor(p),
-      busy && !isKey ? this._waiting(p) : null,
+      on || busy || saved || !av.ok ? null : isKey ? this._keyField(p) : isEndpoint ? this._endpointField(p) : this._limitsFor(p),
+      busy && !isKey && !isEndpoint ? this._waiting(p) : null,
       on && !busy ? this._details(conn, p) : null,
       go);
   }
@@ -551,6 +605,25 @@ export class ConnectLlmProviderElement extends HTMLElement {
       h("p", { class: "note" }, `${this.t("keyMake", { name: p.name })} `,
         h("a", { href: p.keyUrl, target: "_blank", rel: "noopener noreferrer", text: `${this._site(p)} ↗` })),
       h("p", { class: "note", text: this.t(p.relayed ? "keyRelayed" : "keyNote", { name: p.name, host: hostOf(p.router) }) }));
+  }
+
+  // The visitor's own server: its address, a key if it needs one, and a model.
+  _endpointField(p) {
+    const f = this._endpoint;
+    const id = (n) => `${this._id}-ep-${n}`;
+    const enter = (e) => { if (e.key === "Enter") { e.preventDefault(); this._connect(p.id); } };
+    const input = (name, attrs) => h("input", { id: id(name), class: "key", autocomplete: "off", spellcheck: "false", autocapitalize: "off",
+      value: f[name] || "", oninput: (e) => { f[name] = e.target.value; }, onkeydown: enter, ...attrs });
+    const label = (name, text, opt) => h("label", { class: "field", for: id(name) },
+      h("span", {}, text, opt ? [" ", h("span", { class: "opt", text: opt })] : null));
+    const address = label("address", this.t("endpointAddress"));
+    address.append(input("address", { type: "url", inputmode: "url", placeholder: p.placeholder || "" }));
+    const key = label("key", this.t("endpointKey"), this.t("endpointKeyOptional"));
+    key.append(input("key", { type: "password" }));
+    const model = label("model", this.t("endpointModel"), this.t("endpointModelOptional"));
+    model.append(input("model", { type: "text", placeholder: p.model || "" }));
+    return h("div", { class: "keybox", part: "endpoint-fields" }, address, key, model,
+      h("p", { class: "note", text: this.t("endpointNote") }));
   }
 
   // "Use another key" on a paste tile: forget the saved one so the field shows again.

@@ -6,7 +6,7 @@
 import {
   defineConnectLlmProvider, finishSignIn, createStore, keyHint,
   otari, openrouter, nanogpt, pollinations, poe, huggingface, packetwraithPay,
-  keyProviders, callModel,
+  keyProviders, ownServer, callModel,
 } from "../src/index.js";
 
 const panel = document.querySelector("connect-llm-provider");
@@ -41,15 +41,16 @@ const providers = [
   ...(ids.huggingface ? [huggingface({ clientId: ids.huggingface })] : []),
   ...(ids.packetwraith ? [packetwraithPay({ app: ids.packetwraith })] : []),
   ...keyProviders(),
+  ownServer(),
 ];
 const NOT_CONNECTED = "Connect first. This page then sends your message straight to the provider, with the key from this browser.";
 const store = createStore();
 
 function setMode(text) { modeEl.textContent = text; }
 
-const signIns = providers.filter((p) => p.kind !== "key").map((p) => p.name);
+const signIns = providers.filter((p) => p.kind !== "key" && p.kind !== "endpoint").map((p) => p.name);
 const pastes = providers.filter((p) => p.kind === "key").map((p) => p.name);
-setMode(`Sign in with ${signIns.join(", ")}: Connect opens its site in a small window and saves a real key in this browser. Or paste a key from ${pastes.join(", ")}.`);
+setMode(`Sign in with ${signIns.join(", ")}: Connect opens its site in a small window and saves a real key in this browser. Or, under Use my own model, paste a key from ${pastes.join(", ")}, or use your own server.`);
 if (!isSecureContext) setMode("This page is not a secure context, so sign-in is off. Open it at http://localhost:8000/demo/ or http://127.0.0.1:8000/demo/, or over https.");
 // First, on every load: finish a sign-in coming back from the provider's site. In the sign-in
 // window itself this hands the code to the tab that opened it and closes the window.

@@ -115,7 +115,16 @@ export interface KeyProvider extends Omit<ProviderBase, "lifetimeMs"> {
   /** true when `router` is the site's own relay. */
   relayed: boolean;
 }
-export type Provider = RedirectProvider | PopupProvider | KeyProvider;
+/** The visitor's own OpenAI-compatible server: they type its address, a key if it needs one, and a model. */
+export interface EndpointProvider {
+  kind: "endpoint"; id: string; name: string; by?: string; fact?: string;
+  /** The address the field suggests, e.g. http://localhost:11434/v1. */
+  placeholder: string;
+  /** The model to use when the visitor types none (else the first the server lists). */
+  model: string;
+  site: string; headers: Record<string, string>; browser: true; icon?: string | null;
+}
+export type Provider = RedirectProvider | PopupProvider | KeyProvider | EndpointProvider;
 type KeyProviderOpts = { model?: string; icon?: string | null; /** The site's own server that forwards to the provider. It sees the key. */ relay?: string };
 export function keyProvider(cfg: Partial<KeyProvider> & Pick<KeyProvider, "id" | "name" | "router" | "model" | "keyUrl"> & { relay?: string }): KeyProvider;
 export function openai(opts?: KeyProviderOpts): KeyProvider;
@@ -126,6 +135,13 @@ export function deepseek(opts?: KeyProviderOpts): KeyProvider;
 export function fireworks(opts?: KeyProviderOpts): KeyProvider;
 export function cerebras(opts?: KeyProviderOpts): KeyProvider;
 export function keyProviders(): KeyProvider[];
+/** The visitor's own server (Ollama, LM Studio, vLLM, LiteLLM…). A server on localhost may take no key. */
+export function ownServer(opts?: { id?: string; name?: string; placeholder?: string; model?: string; icon?: string | null }): EndpointProvider;
+/** Whether an address is this computer's own (localhost). */
+export function isLocalAddress(value: string): boolean;
+/** Check the visitor's own server (its address, then GET /models), then save it. Nothing is saved unless it answers. */
+export function connectWithEndpoint(provider: EndpointProvider, entry: { address: string; key?: string; model?: string }, opts?: { store?: Store; fetch?: typeof fetch }):
+  Promise<{ providerId: string; status: "connected"; profile: Profile; models: string[] } | { providerId: string; status: "error"; code: "key_empty" | "address_empty" | "address_invalid" | "address_scheme" | "address_mixed" | "address_key-in-url" | "key_needed" | "key_refused" | "key_http" | "server_unreachable" | "model_needed" | "key_save_failed"; httpStatus?: number }>;
 /** Authorization, Content-Type and any header the setup's provider needs from a browser. */
 export function headersFor(setup: { key?: string; router?: string } | null, providers?: Provider[]): Record<string, string>;
 /** Mark a model busy at a router (5 minutes when not given, one hour at most). The panel leaves it out of its list meanwhile. */

@@ -6,7 +6,8 @@
 //   1. theme="light" | "dark" | "auto" on the element (light follows the page by default).
 //   2. --llm-* custom properties on the element (colors, radius, fonts).
 //   3. ::part() for anything else: panel, header, status, notice, provider-tile,
-//      connect-button, key-field, limit-fields, connected-details, saved-list, footer.
+//      connect-button, key-field, endpoint-fields, limit-fields, connected-details,
+//      own-model, saved-list, footer.
 // Nothing leaks out of the shadow root, so it sits next to any CSS framework.
 
 export const CSS = `
@@ -108,6 +109,15 @@ button.link:hover:not(:disabled) { background: none; color: var(--llm-accent-hov
    wide as its container allows. */
 :host([layout="horizontal"]) { max-width: none; }
 :host([layout="horizontal"]) .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); align-items: start; }
+/* "Use my own model": the paste-a-key providers and the visitor's own server. */
+.own { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid var(--llm-line); border-radius: calc(var(--llm-radius) * .83);
+  background: var(--llm-surface-2); }
+.own-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.own-t { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.own h3 { margin: 0; font: 700 1rem/1.3 var(--llm-font-display); }
+.own-toggle { flex: none; border-radius: 999px; padding: 8px 16px; font-size: .8125rem; font-weight: 600; }
+.own .tiles[hidden] { display: none; }
+label.field .opt { font-weight: 400; color: var(--llm-muted); }
 .tile { container-type: inline-size; background: var(--llm-surface); border: 1px solid var(--llm-line); border-radius: calc(var(--llm-radius) * .83);
   padding: 14px; display: flex; flex-direction: column; gap: 12px; transition: border-color .12s ease-out; }
 .tile.on { border-color: var(--llm-accent); }

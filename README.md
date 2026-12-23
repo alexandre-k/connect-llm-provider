@@ -56,6 +56,11 @@ npm install connect-llm-provider
 |---|---|
 | **Otari** by Mozilla.ai (US and EU), **OpenRouter** (free models to start), **NanoGPT**, **Pollinations**, **Poe**, **Hugging Face**, **Packetwraith Pay** | **OpenAI**, **Anthropic**, **Google Gemini**, **xAI**, **DeepSeek**, **Fireworks AI**, **Cerebras** |
 
+Plus **your own server**: `ownServer()` takes any OpenAI-compatible address, such as Ollama
+or llama.cpp on the visitor's computer (no key needed on localhost). When you mix sign-in and
+paste-a-key providers, the paste-a-key ones and your own server sit together under
+**Use my own model**, one tap away.
+
 Pick the ones you want, in the order you want:
 
 ```js

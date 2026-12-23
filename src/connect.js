@@ -63,6 +63,8 @@ export function availability(provider) {
   // A pasted key needs no sign-in window, but a provider that refuses web pages can only
   // be used through the site's relay.
   if (provider.kind === "key") return provider.browser === false && !provider.relayed ? { ok: false, reason: "server_only" } : { ok: true };
+  // The visitor's own server (ownServer()): only its address and key are needed.
+  if (provider.kind === "endpoint") return { ok: true };
   if (provider.kind === "redirect") return redirectSignInAvailability();
   if (typeof globalThis.open !== "function") return { ok: false, reason: "no_popup" };
   return { ok: true };
@@ -130,6 +132,8 @@ function routerFor(provider, regionId) {
  * @returns {import("./store.js").Profile|null}
  */
 export function savedKeyFor(provider, { store = createStore(), regionId } = {}) {
+  // An own server has no address of its own: its setups are under "Saved in this browser".
+  if (provider.kind === "endpoint") return null;
   const router = routerFor(provider, regionId).replace(/\/+$/, "");
   const mine = store.load().profiles.filter((p) => p.key && p.provider === provider.id);
   return mine.find((p) => p.router === router)
@@ -793,5 +797,47 @@ export async function connectWithKey(provider, key, { store = createStore(), fet
     return { providerId: provider.id, status: "error", code: "save_failed" };
   }
   if (!profile) return { providerId: provider.id, status: "error", code: "save_failed" };
+  return { providerId: provider.id, status: "connected", profile, models: r.models };
+}
+
+/** Whether an address is this computer's own (localhost), where a model server often takes no key. */
+export function isLocalAddress(value) {
+  try {
+    const host = new URL(String(value || "").trim()).hostname.toLowerCase();
+    return LOOPBACK.has(host) || host.endsWith(".localhost");
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Save the visitor's own OpenAI-compatible server (an `ownServer()` provider) once it
+ * answers. The address is checked first (checkAddress), the server's model list next, so
+ * an address that doesn't answer, or a key it refuses, is never saved. A server on this
+ * computer may take no key; any other needs one.
+ * @param {any} provider  ownServer()
+ * @param {{address: string, key?: string, model?: string}} entry  what the visitor typed
+ * @returns {Promise<{providerId: string, status: "connected", profile: object, models: string[]} | {providerId: string, status: "error", code: string, httpStatus?: number}>}
+ */
+// Spec: OpenAI chat completions API (GET /models checks the server before it is saved)
+export async function connectWithEndpoint(provider, entry = {}, { store = createStore(), fetch: fetchFn } = {}) {
+  const fail = (code, extra = {}) => ({ providerId: provider.id, status: "error", code, ...extra });
+  const k = String(entry.key || "").trim();
+  if (/\s/.test(k)) return fail("key_empty");
+  const addr = checkAddress(entry.address, { key: k });
+  if (!addr.ok) return fail(`address_${addr.reason}`);
+  if (!k && !isLocalAddress(addr.url)) return fail("key_needed");
+  const r = await testConnection(addr.url, k, { headers: provider.headers, ...(fetchFn ? { fetch: fetchFn } : {}) });
+  if (!r.ok) return fail(r.reason === "refused" ? "key_refused" : r.reason === "http" ? "key_http" : "server_unreachable", { httpStatus: r.status });
+  const model = String(entry.model || "").trim() || provider.model || r.models[0] || "";
+  if (!model) return fail("model_needed");
+  let profile;
+  try {
+    profile = store.upsert({ name: provider.name, provider: provider.id, key: k, router: addr.url, model }, { select: true });
+    store.applyToTab(profile);
+  } catch {
+    return fail("key_save_failed");
+  }
+  if (!profile) return fail("key_save_failed");
   return { providerId: provider.id, status: "connected", profile, models: r.models };
 }

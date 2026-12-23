@@ -9,7 +9,7 @@ for (const k of ["window", "document", "HTMLElement", "customElements", "CustomE
 globalThis.isSecureContext = true;
 globalThis.self = globalThis.top = globalThis;
 
-const { defineConnectLlmProvider, otari, openrouter, packetwraithPay, pollinations, nanogpt, pkceProvider, createStore, openai, keyProvider, markModelBusy, clearModelBusy } = await import("../src/index.js");
+const { defineConnectLlmProvider, otari, openrouter, packetwraithPay, pollinations, nanogpt, pkceProvider, createStore, openai, anthropic, keyProvider, ownServer, markModelBusy, clearModelBusy } = await import("../src/index.js");
 defineConnectLlmProvider();
 
 function mount(attrs = {}) {
@@ -569,5 +569,80 @@ describe("<connect-llm-provider>", () => {
   test("encryption stays off and out of sight unless the site offers it", () => {
     const el = mount();
     expect(byId(el, "vault-start")).toBe(null);
+  });
+});
+
+describe("Use my own model", () => {
+  beforeEach(() => { document.body.innerHTML = ""; localStorage.clear(); sessionStorage.clear(); });
+
+  test("paste-a-key providers and the own server sit behind Show, under the sign-ins", () => {
+    const el = document.createElement("connect-llm-provider");
+    el.providers = [otari(), openrouter(), anthropic(), openai(), ownServer()];
+    document.body.append(el);
+    const tiles = () => $$(el, "[data-provider]").map((t) => t.dataset.provider);
+    expect(tiles()).toEqual(["otari", "openrouter"]);
+    expect($(el, ".own h3").textContent).toBe("Use my own model");
+    expect($(el, ".own .note").textContent).toBe("Paste an API key from Anthropic, OpenAI, or use your own server, a local model or any OpenAI-compatible service.");
+    expect(byId(el, "own-toggle").getAttribute("aria-expanded")).toBe("false");
+    byId(el, "own-toggle").click();
+    expect(tiles()).toEqual(["otari", "openrouter", "anthropic", "openai", "own-server"]);
+    expect(byId(el, "own-toggle").textContent).toBe("Hide");
+    expect(byId(el, "ep-address").getAttribute("placeholder")).toBe("http://localhost:11434/v1");
+    byId(el, "own-toggle").click();
+    expect(tiles()).toEqual(["otari", "openrouter"]);
+  });
+
+  test("with no sign-in to offer, the paste-a-key providers make the list", () => {
+    const el = document.createElement("connect-llm-provider");
+    el.providers = [anthropic(), openai()];
+    document.body.append(el);
+    expect($(el, ".own")).toBeNull();
+    expect($$(el, "[data-provider]").length).toBe(2);
+  });
+
+  test("it opens by itself while one of its setups is in use", () => {
+    const store = createStore();
+    store.applyToTab(store.upsert({ provider: "own-server", key: "", router: "http://localhost:11434/v1", model: "llama3.2", name: "Your own server" }));
+    const el = document.createElement("connect-llm-provider");
+    el.providers = [otari(), ownServer()];
+    document.body.append(el);
+    expect(byId(el, "own-toggle").getAttribute("aria-expanded")).toBe("true");
+    expect($(el, '[data-provider="own-server"]').classList.contains("on")).toBe(true);
+  });
+
+  test("Connect on the own server checks it and saves it", async () => {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response(JSON.stringify({ data: [{ id: "llama3.2" }] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    try {
+      const el = document.createElement("connect-llm-provider");
+      el.setAttribute("own-open", "");
+      el.providers = [otari(), ownServer()];
+      document.body.append(el);
+      const seen = [];
+      el.addEventListener("llm-signin", (e) => seen.push(e.detail));
+      const addr = byId(el, "ep-address");
+      addr.value = "http://localhost:11434/v1";
+      addr.dispatchEvent(new Event("input"));
+      $(el, '[data-provider="own-server"] button.go').click();
+      await tick(20);
+      expect(seen[0]).toMatchObject({ status: "connected", providerId: "own-server" });
+      expect(createStore().active()).toEqual({ key: "", router: "http://localhost:11434/v1", model: "llama3.2" });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  test("a server elsewhere with no key says why, and saves nothing", async () => {
+    const el = document.createElement("connect-llm-provider");
+    el.setAttribute("own-open", "");
+    el.providers = [otari(), ownServer()];
+    document.body.append(el);
+    const addr = byId(el, "ep-address");
+    addr.value = "https://llm.example.org/v1";
+    addr.dispatchEvent(new Event("input"));
+    $(el, '[data-provider="own-server"] button.go').click();
+    await tick(10);
+    expect($(el, ".notice").textContent).toContain("needs an API key");
+    expect(createStore().load().profiles).toEqual([]);
   });
 });

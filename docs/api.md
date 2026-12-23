@@ -33,6 +33,7 @@ is the class itself, if you want to extend it.
 | `site-name` | Text | Your site's name, put in the label of every key the provider makes ("My Site (example.com)"). |
 | `theme` | `light`, `dark`, `auto` | The color scheme. Without it, the page's `color-scheme` decides. |
 | `layout` | `vertical`, `horizontal` | How the provider cards are laid out. `vertical` (the default) stacks them in a panel at most 420px wide. `horizontal` puts them side by side, as many as fit (each at least 240px), and lets the panel take its container's full width. |
+| `own-open` | Boolean | Opens "Use my own model" at first. Without it, that section opens by itself only while one of its setups is in use. |
 | `bare` | Boolean | Drops the panel's own border, padding and shadow, to sit inside a card of yours. |
 | `simple` | Boolean | The fewest words, for the least technical visitors. A saved key is used behind a plain Connect. Left out: the notes about saved keys, Replace key, the Disconnect note, the providers' own notes, the key's expiry date, the Test connection button, Find more models, the "Connection is working." line and the whole "Saved in this browser" list (Connect still uses a saved key). A line shows only when the panel switched models or something failed. Encryption is left out too, even with `encryption` set: no form, and no note about a locked key. If saved keys on the site are already encrypted and locked, Connect ignores them and signs in again, and that new key stays in the tab until the keys are unlocked on a full panel. |
 | `encryption` | Boolean | Offers the visitor to encrypt their saved keys with a passphrase. The form also shows whenever encryption is already on. |
@@ -175,6 +176,7 @@ Helpers: `guessName({ router, model })`, `keyHint(key)` ("…3f9a"), `normalizeP
 |---|---|
 | `finishSignIn({ providers, store, fetch, relayWaitMs })` | Run first on every page load. Finishes a sign-in that comes back to this page, or, in the sign-in window, hands the reply to the tab that opened it. Resolves to a `SignInResult` or `null`. |
 | `startSignIn(provider, opts)` | From a click. Opens the provider's sign-in in a small window and returns `{ done, reopen(), cancel() }`. A key this browser already holds for the provider is checked and used again unless `reuse: false`. Options: `regionId`, `siteName`, `store`, `fetch`, `sameTab`, `reuse`, `limit`, `expiration`, `limitReset`, `revokeReplaced`. |
+| `connectWithEndpoint(provider, { address, key, model }, { store, fetch })` | For `ownServer()`: checks the address, then the server's `GET /models`, then saves it. A server on localhost may take no key; any other needs one. The model is the one typed, else the provider's, else the first the server lists. |
 | `connectWithKey(provider, key, { store, fetch })` | For a paste-a-key provider: checks the key with `GET /models`, then saves it. Nothing is saved unless the provider accepts it. |
 | `hasPendingSignIn()` | Whether a sign-in from this tab is waiting to finish. |
 | `availability(provider)` | `{ ok, reason }`: whether this page can use the provider (`insecure`, `framed`, `no_popup`, `server_only`). |
@@ -226,6 +228,18 @@ Paste-a-key providers, from `connect-llm-provider/key-providers` (also in the ma
 `openai()`, `anthropic()`, `gemini()`, `xai()`, `deepseek()`, `fireworks()`, `cerebras()`, each
 with `{ model, relay }`, and `keyProviders()` for all seven. `relay` is your own server
 address that forwards to the provider; it sees the key.
+
+`ownServer({ placeholder, model, name })` is the visitor's own server: Ollama or LM Studio on
+their computer, vLLM, LiteLLM, or any other OpenAI-compatible service. Its tile asks for the
+address, a key (not needed on localhost) and a model. The server has to accept requests from
+the page (CORS); for Ollama, set `OLLAMA_ORIGINS`. A page with a Content Security Policy also
+has to allow the server in `connect-src`, for example `http://localhost:* http://127.0.0.1:*`
+for a model on the visitor's computer, or `https:` for any server.
+
+When the list has sign-in providers too, the paste-a-key providers and `ownServer()` sit
+together under **Use my own model**, closed behind a Show button until the visitor opens it,
+`own-open` is set, or one of them is in use. With no sign-in provider in the list they make
+the list, as before.
 
 ### Your own provider
 

@@ -119,6 +119,30 @@ export function cerebras(opts = {}) {
   });
 }
 
+/**
+ * The visitor's own server: Ollama or LM Studio on their computer, vLLM, LiteLLM, or any
+ * other service that speaks the OpenAI chat completions API. The visitor types its address,
+ * a key when it needs one, and a model (else the first one the server lists). A server on
+ * this computer (localhost) may take no key; any other needs one. The server has to answer
+ * requests from this page (CORS); for Ollama, set OLLAMA_ORIGINS.
+ * @param {{id?: string, name?: string, placeholder?: string, model?: string, icon?: string|null}} [opts]
+ */
+export function ownServer(opts = {}) {
+  return {
+    kind: "endpoint",
+    id: opts.id || "own-server",
+    name: opts.name || "Your own server",
+    by: "Any OpenAI-compatible service",
+    fact: "Ollama, LM Studio, vLLM, LiteLLM or another server",
+    placeholder: opts.placeholder || "http://localhost:11434/v1",
+    model: opts.model || "",
+    site: "",
+    headers: {},
+    browser: true,
+    ...(opts.icon !== undefined ? { icon: opts.icon } : {}),
+  };
+}
+
 /** All seven, in the order the demo shows them. */
 export function keyProviders() {
   return [openai(), anthropic(), gemini(), xai(), deepseek(), fireworks(), cerebras()];
