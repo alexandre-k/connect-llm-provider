@@ -18,6 +18,7 @@ beforeEach(() => {
 const {
   keyProvider, keyProviders, openai, anthropic, gemini, xai, deepseek, fireworks, cerebras,
   headersFor, connectWithKey, availability, createStore, providerForKey, openrouter, nanogpt, defaultProviders,
+  ownServer, connectWithEndpoint, isLocalAddress, savedKeyFor,
 } = await import("../src/headless.js");
 
 const reply = (status, body = {}) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -91,5 +92,57 @@ describe("connectWithKey", () => {
     expect((await connectWithKey(xai(), "sk-not-xai", { store, fetch: async () => reply(200) })).code).toBe("key_prefix");
     expect((await connectWithKey(xai(), "", { store, fetch: async () => reply(200) })).code).toBe("key_empty");
     expect(store.load().profiles).toEqual([]);
+  });
+});
+
+describe("ownServer and connectWithEndpoint", () => {
+  test("a server on this computer is saved with no key, with the first model it lists", async () => {
+    const seen = [];
+    const fetch = async (url, init) => { seen.push({ url, init }); return reply(200, { data: [{ id: "llama3.2" }, { id: "qwen3" }] }); };
+    const store = createStore();
+    const p = ownServer();
+    expect(p.kind).toBe("endpoint");
+    expect(availability(p)).toEqual({ ok: true });
+    const r = await connectWithEndpoint(p, { address: " http://localhost:11434/v1/ " }, { store, fetch });
+    expect(r.status).toBe("connected");
+    expect(seen[0].url).toBe("http://localhost:11434/v1/models");
+    expect(seen[0].init.headers).toEqual({});
+    expect(store.active()).toEqual({ key: "", router: "http://localhost:11434/v1", model: "llama3.2" });
+    expect(store.load().profiles[0].provider).toBe("own-server");
+    // Its setups are under "Saved in this browser", never reused behind Connect.
+    expect(savedKeyFor(p, { store })).toBeNull();
+  });
+
+  test("a key goes as a bearer token, and a typed model wins", async () => {
+    const seen = [];
+    const fetch = async (url, init) => { seen.push(init.headers); return reply(200, { data: [{ id: "a" }] }); };
+    const store = createStore();
+    const r = await connectWithEndpoint(ownServer(), { address: "https://llm.example.org/v1", key: "secret", model: "b" }, { store, fetch });
+    expect(r.status).toBe("connected");
+    expect(seen[0]).toEqual({ Authorization: "Bearer secret" });
+    expect(store.active()).toEqual({ key: "secret", router: "https://llm.example.org/v1", model: "b" });
+  });
+
+  test("a bad address, a missing key, a refused key, no answer or no model saves nothing", async () => {
+    const store = createStore();
+    const ok = async () => reply(200, { data: [{ id: "m" }] });
+    const code = async (entry, fetch = ok) => (await connectWithEndpoint(ownServer(), entry, { store, fetch })).code;
+    expect(await code({ address: "" })).toBe("address_empty");
+    expect(await code({ address: "not a url" })).toBe("address_invalid");
+    expect(await code({ address: "ftp://localhost/v1" })).toBe("address_scheme");
+    expect(await code({ address: "https://llm.example.org/v1?api_key=x" })).toBe("address_key-in-url");
+    expect(await code({ address: "https://llm.example.org/v1" })).toBe("key_needed");
+    expect(await code({ address: "https://llm.example.org/v1", key: "sk-wrong-key" }, async () => reply(401))).toBe("key_refused");
+    expect(await code({ address: "http://127.0.0.1:1234/v1" }, async () => { throw new TypeError("Failed to fetch"); })).toBe("server_unreachable");
+    expect(await code({ address: "http://127.0.0.1:1234/v1" }, async () => reply(200, { data: [] }))).toBe("model_needed");
+    expect(store.load().profiles).toEqual([]);
+  });
+
+  test("isLocalAddress is true only for this computer", () => {
+    expect(isLocalAddress("http://localhost:11434/v1")).toBe(true);
+    expect(isLocalAddress("http://127.0.0.1:1234/v1")).toBe(true);
+    expect(isLocalAddress("http://[::1]:8080/v1")).toBe(true);
+    expect(isLocalAddress("https://localhost.example.com/v1")).toBe(false);
+    expect(isLocalAddress("nope")).toBe(false);
   });
 });
